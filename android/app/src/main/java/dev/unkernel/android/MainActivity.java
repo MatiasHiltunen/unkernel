@@ -12,6 +12,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
@@ -27,6 +28,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 public final class MainActivity extends Activity {
+    private static final int CREATE_GUEST_BACKUP = 1;
+    private static final int OPEN_GUEST_BACKUP = 2;
     private static final int SURFACE = Color.rgb(22, 29, 27);
     private static final int STROKE = Color.rgb(58, 73, 65);
     private static final int TEXT = Color.rgb(236, 242, 238);
@@ -39,12 +42,14 @@ public final class MainActivity extends Activity {
     private GuestDisplay display;
     private LinearLayout keys;
     private boolean showingDisplay;
+    private boolean diskPickerOpen;
     private Button power;
     private Button control;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         showingDisplay = savedInstanceState != null && savedInstanceState.getBoolean("display");
+        diskPickerOpen = savedInstanceState != null && savedInstanceState.getBoolean("diskPicker");
         VmSession retained = (VmSession) getLastNonConfigurationInstance();
         session = retained != null ? retained : new VmSession(this);
 
@@ -82,7 +87,9 @@ public final class MainActivity extends Activity {
         power = button("Stop");
         power.setMinWidth(dp(66));
         power.setOnClickListener(view -> {
-            if (session.active()) session.stop(); else session.start();
+            if (session.transferringDisk()) session.cancelDiskTransfer();
+            else if (session.active()) session.stop();
+            else session.start();
         });
         toolbar.addView(power);
         Button menu = button("⋮");
@@ -116,13 +123,38 @@ public final class MainActivity extends Activity {
         showDisplay(showingDisplay);
 
         session.setListener(this::update);
-        if (retained == null) session.start();
+        if (retained == null && !diskPickerOpen &&
+                (savedInstanceState == null || savedInstanceState.getBoolean("startGuest"))) {
+            session.start();
+        }
         update();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putBoolean("display", showingDisplay);
+        out.putBoolean("diskPicker", diskPickerOpen);
+        out.putBoolean("startGuest", session.active());
         super.onSaveInstanceState(out);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != CREATE_GUEST_BACKUP && request != OPEN_GUEST_BACKUP) return;
+        diskPickerOpen = false;
+        update();
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri document = data.getData();
+        if (request == CREATE_GUEST_BACKUP) {
+            session.transferDisk(document, false);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Restore guest disk?")
+                .setMessage("Restoring replaces Alpine's files and installed packages with this backup. " +
+                            "Back up the current disk first to keep its contents.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Restore disk", (dialog, button) -> session.transferDisk(document, true))
+                .show();
     }
 
     private void showDisplay(boolean show) {
@@ -147,15 +179,18 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         session.setListener(null);
-        if (isFinishing()) session.stop();
+        if (isFinishing()) {
+            session.stop();
+            session.cancelDiskTransfer();
+        }
         super.onDestroy();
     }
 
     private void update() {
         status.setText(session.status());
         status.setTextColor(session.active() && !session.stopping() ? ACCENT : SECONDARY);
-        power.setText(session.active() ? "Stop" : "Start");
-        power.setEnabled(!session.stopping());
+        power.setText(session.transferringDisk() ? "Cancel" : session.active() ? "Stop" : "Start");
+        power.setEnabled(!diskPickerOpen && !session.stopping() && !session.cancelingDiskTransfer());
         control.setSelected(terminal.control());
         terminal.update();
         display.sessionChanged();
@@ -175,6 +210,9 @@ public final class MainActivity extends Activity {
             chooseMemory();
             return true;
         });
+        var disk = popup.getMenu().addSubMenu("Guest disk");
+        disk.add("Back up disk").setOnMenuItemClickListener(item -> openDiskDocument(false));
+        disk.add("Restore disk").setOnMenuItemClickListener(item -> openDiskDocument(true));
         popup.getMenu().add("Show keyboard").setOnMenuItemClickListener(item -> {
             showDisplay(false);
             terminal.showKeyboard();
@@ -214,6 +252,27 @@ public final class MainActivity extends Activity {
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    private boolean openDiskDocument(boolean restore) {
+        if (diskPickerOpen || session.transferringDisk()) return true;
+        if (session.active()) {
+            Toast.makeText(this, "Run poweroff in Alpine before working with its disk",
+                           Toast.LENGTH_LONG).show();
+            return true;
+        }
+        Intent picker = new Intent(restore ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(restore ? "*/*" : "application/gzip");
+        if (!restore) picker.putExtra(Intent.EXTRA_TITLE, "Unkernel-disk.ext4.gz");
+        try {
+            startActivityForResult(picker, restore ? OPEN_GUEST_BACKUP : CREATE_GUEST_BACKUP);
+            diskPickerOpen = true;
+            update();
+        } catch (ActivityNotFoundException unavailable) {
+            Toast.makeText(this, "Android Files is unavailable", Toast.LENGTH_LONG).show();
+        }
+        return true;
     }
 
     private void openSharedFiles() {

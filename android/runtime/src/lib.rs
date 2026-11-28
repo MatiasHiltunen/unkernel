@@ -3,6 +3,7 @@
 
 mod console;
 mod disk;
+mod disk_backup;
 mod guest_memory;
 mod jit;
 #[cfg(target_os = "android")]
@@ -26,6 +27,7 @@ use wasmtime::{
 
 pub use console::Console;
 use disk::Disk;
+pub use disk_backup::{backup_disk, restore_disk};
 use guest_memory::{array, region_mut, write};
 use jit::Jit;
 use schedule::Scheduler;

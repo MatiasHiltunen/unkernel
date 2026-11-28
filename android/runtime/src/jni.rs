@@ -2,14 +2,17 @@
 // Copyright (C) 2026 The Unkernel contributors
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::io;
+use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JClass, JIntArray, JString};
-use jni::sys::{jbyteArray, jint, jlong};
+use jni::objects::{JByteArray, JClass, JIntArray, JObject, JString, JValue};
+use jni::sys::{jboolean, jbyteArray, jint, jlong};
 
 use crate::Console;
 
@@ -68,6 +71,64 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_run(
         u32::try_from(memory_mib).unwrap_or(0),
     )
     .unwrap_or(254)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_unkernel_android_NativeVm_transferDisk(
+    mut env: JNIEnv,
+    _: JClass,
+    disk: JString,
+    descriptor: jint,
+    restore: jboolean,
+    state: JObject,
+) {
+    let result = (|| -> io::Result<()> {
+        let path = PathBuf::from(String::from(
+            env.get_string(&disk).map_err(io::Error::other)?,
+        ));
+        if descriptor < 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid document descriptor",
+            ));
+        }
+        // Java keeps its ParcelFileDescriptor open for the duration of this call.
+        let owned = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned()?;
+        let mut document = File::from(owned);
+        let advance = |bytes, size| {
+            let keep_going = env
+                .call_method(
+                    &state,
+                    "advance",
+                    "(JJ)Z",
+                    &[JValue::Long(bytes as jlong), JValue::Long(size as jlong)],
+                )
+                .and_then(|value| value.z())
+                .map_err(io::Error::other)?;
+            if keep_going {
+                Ok(())
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Disk transfer canceled",
+                ))
+            }
+        };
+        if restore != 0 {
+            crate::restore_disk(&path, document, advance)
+        } else {
+            crate::backup_disk(&path, &mut document, advance)?;
+            if document.metadata()?.is_file() {
+                document.sync_all()?;
+            }
+            Ok(())
+        }
+    })();
+    if let Err(error) = result
+        && !env.exception_check().unwrap_or(true)
+    {
+        let _ = env.throw_new("java/io/IOException", error.to_string());
+    }
 }
 
 #[unsafe(no_mangle)]

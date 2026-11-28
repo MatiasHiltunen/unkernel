@@ -22,6 +22,16 @@ def assetScript = rootProject.file('prepare-assets.py')
 def customKernel = providers.gradleProperty('kernelWasm')
 def customAlpine = providers.gradleProperty('alpineImage')
 def sideBySide = providers.gradleProperty('sideBySide').getOrElse('false').toBoolean()
+def signing = [
+    keystore: providers.environmentVariable('UNKERNEL_ANDROID_KEYSTORE').orNull,
+    storePassword: providers.environmentVariable('UNKERNEL_ANDROID_STORE_PASSWORD').orNull,
+    keyAlias: providers.environmentVariable('UNKERNEL_ANDROID_KEY_ALIAS').orNull,
+    keyPassword: providers.environmentVariable('UNKERNEL_ANDROID_KEY_PASSWORD').orNull,
+]
+def signRelease = signing.values().any { it != null }
+if (signRelease && signing.values().any { !it }) {
+    throw new GradleException('Set all four UNKERNEL_ANDROID signing variables to sign a release')
+}
 
 android {
     namespace 'dev.unkernel.android'
@@ -34,9 +44,26 @@ android {
         manifestPlaceholders.unkernelLabel = sideBySide ? 'Unkernel Preview' : 'Unkernel'
         minSdk minAndroidApi
         targetSdk 35
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 4
+        versionName '0.4.0'
         ndk.abiFilters.addAll(abis)
+    }
+
+    signingConfigs {
+        if (signRelease) {
+            release {
+                storeFile rootProject.file(signing.keystore)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (signRelease) signingConfig signingConfigs.release
+        }
     }
 
     sourceSets.main {

@@ -36,6 +36,34 @@ Use TCP or UDP to check hosts beyond the guest's virtual gateway. IPv6 and
 inbound port forwarding remain unavailable. Display apps use a software
 framebuffer. GPU acceleration and VM snapshots are still unavailable.
 
+## Back up and restore a guest disk
+
+Run `poweroff` in Alpine, then open **Guest disk → Back up disk** from
+the toolbar menu. Save the `.ext4.gz` archive using Android Files. The
+archive contains the Alpine disk, including home files and installed packages.
+Use **Shared files** from the app menu to copy `/mnt/android` through
+Android Files.
+
+With Alpine stopped, open **Guest disk → Restore disk**, select the archive,
+and confirm the replacement. Restore verifies the gzip stream and ext4
+superblock and geometry before installing a sparse image in the app's private
+storage. It needs enough free space to stage the imported disk beside the
+current one. The toolbar's **Cancel** button stops the transfer before the
+replacement is committed.
+
+For older debuggable APKs, run `poweroff` in the original app and export the
+guest disk with ADB. Use `dev.unkernel.android.preview` for the Preview app.
+The resulting archive can be restored using the new app's **Guest disk** menu.
+
+```bash
+set -e -o pipefail
+backup_dir="$(mktemp -d)"
+archive="$backup_dir/Unkernel-disk.ext4.gz"
+adb exec-out run-as dev.unkernel.android cat files/kwdata.ext4 | gzip -1 > "$archive"
+gzip -t "$archive"
+adb push "$archive" /sdcard/Download/
+```
+
 ## Runtime
 
 The Rust host cross-compiles Wasmtime and Cranelift for ARM64 and x86-64.
@@ -78,19 +106,37 @@ Use the same debug keystore to update an installed build. Build with
 Each app has its own guest disk and shared folder. To move files between
 them, copy through the two folders in Android Files.
 
+### Sign a release
+
+Use a maintainer-controlled keystore. Set `UNKERNEL_ANDROID_KEYSTORE` to its
+absolute path and provide `UNKERNEL_ANDROID_STORE_PASSWORD`,
+`UNKERNEL_ANDROID_KEY_ALIAS`, and `UNKERNEL_ANDROID_KEY_PASSWORD` through
+your environment. From `android/`, run `./gradlew :app:assembleRelease`.
+Keep the release package ID and signing key for subsequent updates and
+increase the version code for each release.
+
+The [Android APK workflow](../.github/workflows/android.yml) builds both ABIs
+and runs the backup tests. For a maintainer-signed artifact, configure the
+`android-release` GitHub Actions environment with the three signing secrets
+above and `UNKERNEL_ANDROID_KEYSTORE_BASE64` containing the encoded
+keystore. Enable **sign** when manually running the workflow. GitHub makes
+manual runs available once the workflow is on the default branch. The signing
+job receives the built APK and publishes an artifact for review.
+
 ## Check the guest boot on a Linux or macOS host
 
 ```sh
 python3 prepare-assets.py build/smoke-assets --cache build/downloads
+cargo test --release --locked --manifest-path runtime/Cargo.toml --test disk_backup
 UNKERNEL_ANDROID_ASSETS="$PWD/build/smoke-assets" \
   cargo test --release --locked --manifest-path runtime/Cargo.toml \
     --test alpine --test services -- --ignored
 ```
 
 The smoke tests check the console, AArch64 user space, clean power-off,
-guest RAM selection, disk persistence across RAM changes, DHCP, DNS, TCP,
-UDP, shared files, framebuffer output, pointer input and PCM playback. The
-`services` test uses local host sockets.
+guest RAM selection, file persistence across RAM changes and disk restore,
+DHCP, DNS, TCP, UDP, shared files, framebuffer output, pointer input and
+PCM playback. The `services` test uses local host sockets.
 
 ## Roadmap
 

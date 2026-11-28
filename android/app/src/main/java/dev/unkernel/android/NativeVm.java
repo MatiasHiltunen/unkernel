@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The Unkernel contributors
 package dev.unkernel.android;
 
+import java.io.IOException;
+
 final class NativeVm {
     static {
         System.loadLibrary("unkernel_android");
@@ -10,6 +12,8 @@ final class NativeVm {
     static native long create();
     static native int run(long session, String assets, String dataDisk, String cache, String kernelDigest,
                           String sharedFolder, int memoryMiB);
+    static native void transferDisk(String dataDisk, int descriptor, boolean restore, DiskTransfer state)
+            throws IOException;
     static native byte[] read(long session);
     static native void write(long session, byte[] input);
     static native void resize(long session, int columns, int rows);

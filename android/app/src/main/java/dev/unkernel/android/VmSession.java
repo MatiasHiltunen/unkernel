@@ -5,8 +5,10 @@ package dev.unkernel.android;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Toast;
 
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalOutput;
@@ -45,6 +47,7 @@ final class VmSession extends TerminalOutput {
     private String status = "Stopped";
     private boolean stopping;
     private boolean booting;
+    private DiskTransfer diskTransfer;
     private TerminalEmulator terminal;
 
     VmSession(Context context) {
@@ -54,9 +57,14 @@ final class VmSession extends TerminalOutput {
     }
 
     TerminalEmulator terminal() { return terminal; }
-    String status() { return active() ? status + " · " + activeMemoryMiB + " MiB" : status; }
+    String status() {
+        if (diskTransfer != null) return diskTransfer.label();
+        return active() ? status + " · " + activeMemoryMiB + " MiB" : status;
+    }
     boolean active() { return handle != 0; }
     boolean stopping() { return stopping; }
+    boolean transferringDisk() { return diskTransfer != null; }
+    boolean cancelingDiskTransfer() { return diskTransfer != null && diskTransfer.canceled(); }
 
     int memoryChoice() {
         int saved = preferences.getInt(MEMORY_KEY, 0);
@@ -94,7 +102,7 @@ final class VmSession extends TerminalOutput {
     }
 
     void start() {
-        if (active()) return;
+        if (active() || transferringDisk()) return;
         int size = memoryChoice();
         int memoryMiB = size == 0 ? automaticMemory() : size;
         long id = NativeVm.create();
@@ -119,7 +127,7 @@ final class VmSession extends TerminalOutput {
                 };
                 String digest = assetId("aot/" + abi + ".sha256", 64);
                 Path assets = bootAssets(abi, digest);
-                Path data = context.getFilesDir().toPath().resolve("kwdata.ext4");
+                Path data = dataDisk();
                 Path cache = context.getCacheDir().toPath().resolve("wasmtime");
                 Files.createDirectories(cache);
                 exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString(), digest,
@@ -159,6 +167,48 @@ final class VmSession extends TerminalOutput {
         }, "unkernel-console").start();
         new Thread(() -> GuestAudio.play(id), "unkernel-audio").start();
         worker.start();
+    }
+
+    void transferDisk(Uri document, boolean restore) {
+        if (active() || transferringDisk()) return;
+        DiskTransfer transfer = new DiskTransfer(restore, ui, this::notifyListener);
+        diskTransfer = transfer;
+        notifyListener();
+        new Thread(() -> {
+            var resolver = context.getContentResolver();
+            String completed;
+            String detail = null;
+            try {
+                transfer.copy(resolver, dataDisk(), document);
+                completed = restore ? "Guest disk restored" : "Guest backup saved";
+            } catch (IOException | RuntimeException error) {
+                transfer.discardPartialBackup(resolver, document);
+                if (transfer.canceled()) {
+                    completed = "Disk transfer canceled";
+                } else {
+                    completed = restore ? "Restore failed" : "Backup failed";
+                    detail = error.getMessage();
+                }
+            }
+            String outcome = completed;
+            String message = detail;
+            ui.post(() -> {
+                diskTransfer = null;
+                status = outcome;
+                if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+                notifyListener();
+            });
+        }, "unkernel-disk-transfer").start();
+    }
+
+    void cancelDiskTransfer() {
+        if (diskTransfer == null || diskTransfer.canceled()) return;
+        diskTransfer.cancel();
+        notifyListener();
+    }
+
+    private Path dataDisk() {
+        return context.getFilesDir().toPath().resolve("kwdata.ext4");
     }
 
     void stop() {

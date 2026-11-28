@@ -3,22 +3,14 @@
 
 # Android roadmap
 
-## 1. Preserve guest data across upgrades
+## 1. Ship maintainer-signed upgrades
 
-Use a stable Android package ID and a maintainer-controlled signing key for
-release builds. Build both ABIs from the same source in CI and keep the signing
-key outside the repository. [Android app signing](https://developer.android.com/studio/publish/app-signing)
-
-Add backup and restore for the sparse ext4 guest disk through Android's
-document picker. Require a clean guest shutdown, take the existing disk lock,
-and validate a staged import before replacing the active image. Document a
-migration path from earlier debug and preview builds, including `adb run-as`
-for exporting the full disk from debuggable builds.
-[Android document picker](https://developer.android.com/training/data-storage/shared/documents-files)
-
-Verify that an in-place update and a backup round trip preserve a home file
-and an installed Alpine package. Test cancellation, a truncated backup, and
-insufficient storage with the existing disk intact.
+Provision the release key in the `android-release` GitHub Actions environment
+and adopt a stable release package ID. Use the Android APK workflow to build
+both ABIs and sign the release. For older installations, validate the
+documented disk migration path on Android Files. Verify that upgrading
+in place and restoring a backup preserve a home file and an installed Alpine
+package. [Signing and disk migration](README.md#back-up-and-restore-a-guest-disk)
 
 ## 2. Verify the Android app end to end
 

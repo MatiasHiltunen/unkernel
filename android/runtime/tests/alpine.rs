@@ -8,11 +8,11 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use unkernel_android::{BootOptions, Console, run_configured};
+use unkernel_android::{BootOptions, Console, backup_disk, restore_disk, run_configured};
 
 #[test]
 #[ignore = "uses the prepared Android kernel and distro assets"]
-fn changing_guest_memory_keeps_the_alpine_disk() {
+fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
     let assets = PathBuf::from(
         env::var_os("UNKERNEL_ANDROID_ASSETS")
             .expect("set UNKERNEL_ANDROID_ASSETS to the prepared asset directory"),
@@ -55,6 +55,29 @@ fn changing_guest_memory_keeps_the_alpine_disk() {
         "{second}"
     );
     assert!(second.contains("\r\ndisk-retained\r\n"), "{second}");
+
+    let archive = temporary.join("guest.ext4.gz");
+    backup_disk(
+        &temporary.join("kwdata.ext4"),
+        fs::File::create(&archive).unwrap(),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let restored = temporary.join("restored");
+    fs::create_dir(&restored).unwrap();
+    restore_disk(
+        &restored.join("kwdata.ext4"),
+        fs::File::open(archive).unwrap(),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let third = boot(
+        &assets,
+        &restored,
+        128,
+        "cat /home/user/android-test; poweroff",
+    );
+    assert!(third.contains("\r\ndisk-retained\r\n"), "{third}");
 }
 
 fn boot(assets: &Path, temporary: &Path, memory_mib: u32, command: &str) -> String {

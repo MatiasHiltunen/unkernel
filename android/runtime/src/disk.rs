@@ -16,6 +16,25 @@ const EIO: i32 = -5;
 const ENODEV: i32 = -19;
 const EROFS: i32 = -30;
 const EOPNOTSUPP: i32 = -95;
+pub(crate) const MAX_DISK_BYTES: u64 = 16 << 30;
+
+pub(crate) fn lock(path: &Path) -> io::Result<File> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    lock.try_lock()
+        .map_err(|error| io::Error::other(format!("Cannot lock the guest disk: {error}")))?;
+    Ok(lock)
+}
+
+pub(crate) fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
 
 pub struct Disk {
     file: File,
@@ -38,24 +57,13 @@ impl Disk {
     }
 
     pub fn persistent(path: &Path, template: &[u8]) -> Result<Self> {
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path.with_extension("lock"))?;
-        lock.try_lock()
-            .map_err(|error| wasmtime::format_err!("cannot lock guest disk: {error}"))?;
+        let lock = lock(path)?;
+        crate::disk_backup::discard_staged_restore(path)?;
         if !path.exists() {
             let partial = path.with_extension("part");
             let result = seed(&partial, template).and_then(|()| {
                 fs::rename(&partial, path)?;
-                File::open(
-                    path.parent()
-                        .filter(|p| !p.as_os_str().is_empty())
-                        .unwrap_or(Path::new(".")),
-                )?
-                .sync_all()?;
+                File::open(parent(path))?.sync_all()?;
                 Ok(())
             });
             if result.is_err() {
@@ -91,7 +99,7 @@ fn seed(path: &Path, template: &[u8]) -> Result<()> {
         block_size == 4096
             && size % block_size == 0
             && size > 0
-            && size <= 16 << 30
+            && size <= MAX_DISK_BYTES
             && u64::from(count) <= size / block_size,
         "invalid data disk geometry"
     );
