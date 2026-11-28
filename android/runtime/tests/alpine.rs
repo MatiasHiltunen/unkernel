@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The Unkernel contributors
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use unkernel_android::{BootOptions, Console, backup_disk, restore_disk, run_configured};
+
+#[test]
+#[ignore = "uses the prepared Android kernel and distro assets"]
+fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
+    let assets = PathBuf::from(
+        env::var_os("UNKERNEL_ANDROID_ASSETS")
+            .expect("set UNKERNEL_ANDROID_ASSETS to the prepared asset directory"),
+    );
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let temporary =
+        env::temp_dir().join(format!("unkernel-android-{}-{unique}", std::process::id()));
+    fs::create_dir(&temporary).unwrap();
+    let _cleanup = RemoveDir(temporary.clone());
+
+    let first = boot(
+        &assets,
+        &temporary,
+        128,
+        "uname -m; cat /etc/alpine-release; stty size; seq 100 | tail -n 1; \
+         printf '%s-%s\\n' disk retained > /home/user/android-test; sync; poweroff",
+    );
+    for expected in ["aarch64", "3.24.4", "30 100", "100"] {
+        assert!(
+            first.contains(&format!("\r\n{expected}\r\n")),
+            "missing {expected}\n{first}"
+        );
+    }
+
+    let second = boot(
+        &assets,
+        &temporary,
+        768,
+        "awk '/^MemTotal:/{print \"ram-kib\",$2}' /proc/meminfo; cat /home/user/android-test; poweroff",
+    );
+    let guest_kib = second.lines().find_map(|line| {
+        line.strip_prefix("ram-kib ")
+            .and_then(|value| value.parse::<u32>().ok())
+    });
+    assert!(
+        guest_kib.is_some_and(|size| (700 * 1024..=768 * 1024).contains(&size)),
+        "{second}"
+    );
+    assert!(second.contains("\r\ndisk-retained\r\n"), "{second}");
+
+    let archive = temporary.join("guest.ext4.gz");
+    backup_disk(
+        &temporary.join("kwdata.ext4"),
+        fs::File::create(&archive).unwrap(),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let restored = temporary.join("restored");
+    fs::create_dir(&restored).unwrap();
+    restore_disk(
+        &restored.join("kwdata.ext4"),
+        fs::File::open(archive).unwrap(),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let third = boot(
+        &assets,
+        &restored,
+        128,
+        "cat /home/user/android-test; poweroff",
+    );
+    assert!(third.contains("\r\ndisk-retained\r\n"), "{third}");
+}
+
+fn boot(assets: &Path, temporary: &Path, memory_mib: u32, command: &str) -> String {
+    let console = Arc::new(Console::default());
+    console.resize(100, 30);
+    let vm_console = Arc::clone(&console);
+    let kernel = assets.join("kernel.wasm");
+    let alpine = assets.join("alpine.erofs");
+    let data = temporary.join("kwdata.ext4");
+    let cache = temporary.join("cache");
+    let vm = thread::spawn(move || {
+        run_configured(
+            &kernel,
+            &alpine,
+            &data,
+            Some(&cache),
+            vm_console,
+            BootOptions {
+                memory_mib,
+                ..BootOptions::default()
+            },
+        )
+    });
+    let output = Arc::clone(&console);
+    let (tx, rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut bytes = [0; 16384];
+        loop {
+            let n = output.read_output(&mut bytes);
+            if n == 0 || tx.send(bytes[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut bytes = Vec::new();
+    let mut sent = false;
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(chunk) => {
+                bytes.extend_from_slice(&chunk);
+                if !sent && String::from_utf8_lossy(&bytes).contains('⇒') {
+                    let input = format!("{command}\r");
+                    assert_eq!(console.send(input.as_bytes()), input.len());
+                    sent = true;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                console.stop();
+                panic!(
+                    "guest did not finish in time\n{}",
+                    String::from_utf8_lossy(&bytes)
+                );
+            }
+        }
+    }
+    reader.join().unwrap();
+    let output = String::from_utf8_lossy(&bytes).into_owned();
+    assert_eq!(vm.join().unwrap().unwrap(), 0, "{output}");
+    assert!(sent && output.contains("Welcome to Alpine"), "{output}");
+    output
+}
+
+struct RemoveDir(PathBuf);
+
+impl Drop for RemoveDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}

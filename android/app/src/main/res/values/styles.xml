@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Copyright (C) 2026 The Unkernel contributors -->
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#A2EBB5</item>
+        <item name="android:windowBackground">#161D1B</item>
+        <item name="android:statusBarColor">#161D1B</item>
+        <item name="android:navigationBarColor">#161D1B</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
