@@ -33,19 +33,21 @@ final class TerminalSurface extends View {
     private int touchRow;
     private boolean scrolling;
 
-    TerminalSurface(Context context, VmSession session, Runnable controlChanged) {
+    TerminalSurface(Context context, VmSession session, Typeface font, Runnable controlChanged) {
         super(context);
         this.session = session;
         this.controlChanged = controlChanged;
         int textSize = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13,
                 getResources().getDisplayMetrics()));
-        renderer = new TerminalRenderer(textSize, Typeface.MONOSPACE);
+        renderer = new TerminalRenderer(textSize, font);
         setFocusableInTouchMode(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         setContentDescription("Linux terminal");
     }
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        if (width <= getPaddingLeft() + getPaddingRight() ||
+                height <= getPaddingTop() + getPaddingBottom()) return;
         int line = renderer.getFontLineSpacing();
         float cell = renderer.getFontWidth();
         int columns = Math.max(4, (int) ((width - getPaddingLeft() - getPaddingRight()) / cell));
@@ -97,6 +99,10 @@ final class TerminalSurface extends View {
     void sendKey(int key) {
         handleKey(key, control ? KeyHandler.KEYMOD_CTRL : 0);
         clearControl();
+    }
+
+    void type(String text, boolean forceControl) {
+        sendText(text, forceControl || control, false);
     }
 
     private void clearControl() {

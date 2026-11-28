@@ -6,7 +6,12 @@
 The Android host is distributed under GPL-3.0. Its original code is available
 under GPL-2.0-or-later in the Android directory of the source repository.
 
-- [Android host source and build instructions](https://github.com/MatiasHiltunen/unkernel/tree/android-wasmtime/android).
+- [Android host source and build instructions](https://github.com/MatiasHiltunen/unkernel/tree/main/android).
+- [Unkernel web desktop](https://github.com/pithings/unkernel/tree/main/web).
+  The desktop glyphs and color palette are adapted from Pooya Parsa's MIT-licensed
+  web UI. The build includes the original MIT license.
+- [Geist and Geist Mono 1.5.1](https://github.com/vercel/geist-font).
+  Copyright Vercel. SIL Open Font License 1.1, reproduced in Geist.txt.
 - [Wasmtime and Cranelift 48.0.10](https://github.com/bytecodealliance/wasmtime/tree/v48.0.10).
   Copyright the Wasmtime contributors. Apache-2.0 with the LLVM exception.
   The Rust dependency versions are in `android/runtime/Cargo.lock`.

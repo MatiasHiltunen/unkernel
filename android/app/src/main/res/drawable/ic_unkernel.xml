@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- Copyright (C) 2026 The Unkernel contributors -->
+<!-- Artwork adapted from the MIT-licensed web icons by Pooya Parsa <pooya@pi0.io>. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp"
-    android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#161D1B"
-        android:pathData="M10,2h28a8,8 0,0 1,8,8v28a8,8 0,0 1,-8,8h-28a8,8 0,0 1,-8,-8v-28a8,8 0,0 1,8,-8z" />
-    <path android:fillColor="#A2EBB5"
-        android:pathData="M12,16l8,8l-8,8l-2.5,-2.5l5.5,-5.5l-5.5,-5.5zM24,29h14v3.5h-14z" />
+    android:viewportWidth="32" android:viewportHeight="32">
+    <path android:fillColor="#000000" android:strokeColor="#333333" android:strokeWidth="1"
+        android:pathData="M8,0.5h16a7.5,7.5 0,0 1,7.5 7.5v16a7.5,7.5 0,0 1,-7.5 7.5H8A7.5,7.5 0,0 1,0.5 24V8A7.5,7.5 0,0 1,8 0.5z" />
+    <path android:strokeColor="#EDEDED" android:strokeWidth="2.4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M9,11l5.5,5L9,21 M16.5,21.5H23" />
 </vector>

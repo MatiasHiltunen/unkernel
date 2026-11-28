@@ -5,8 +5,9 @@
 
 Run Alpine Linux locally on Android with a real Linux kernel compiled to
 WebAssembly and a native Rust host powered by Wasmtime. The APK boots offline
-and includes a terminal, configurable guest RAM, persistent disk with backup
-and restore, shared files, outbound IPv4 networking, and basic display and audio.
+into a touch-friendly desktop with a terminal, configurable guest RAM,
+persistent disk with backup and restore, shared files, outbound IPv4 networking,
+and basic display and audio.
 
 **Android 8.0+ · ARM64 and x86‑64**
 

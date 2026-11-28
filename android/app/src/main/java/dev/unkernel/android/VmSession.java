@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
 
+import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalOutput;
 
@@ -22,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 
@@ -29,6 +31,22 @@ final class VmSession extends TerminalOutput {
     static final int[] MEMORY_CHOICES = {0, 128, 256, 512, 768, 1024, 1536, 2048, 2560, 3072, 3584, 4096};
     private static final String MEMORY_KEY = "guest_ram_mib";
     private static final long MIB = 1024L * 1024L;
+
+    static {
+        // Match the ANSI palette in web/src/style.css.
+        String[] palette = {
+            "#333333", "#ff6166", "#45d483", "#f5a524", "#52a8ff", "#c472fb", "#0ac7b4", "#d4d4d4",
+            "#737373", "#ff8589", "#7ee2a8", "#ffc96b", "#8ec5ff", "#d9a6fd", "#5fe0d0", "#ffffff"
+        };
+        Properties colors = new Properties();
+        for (int index = 0; index < palette.length; index++) {
+            colors.setProperty("color" + index, palette[index]);
+        }
+        colors.setProperty("foreground", "#ededed");
+        colors.setProperty("background", "#000000");
+        colors.setProperty("cursor", "#ededed");
+        TerminalColors.COLOR_SCHEME.updateWith(colors);
+    }
 
     interface Listener {
         void changed();
@@ -63,6 +81,7 @@ final class VmSession extends TerminalOutput {
     }
     boolean active() { return handle != 0; }
     boolean stopping() { return stopping; }
+    boolean booting() { return booting; }
     boolean transferringDisk() { return diskTransfer != null; }
     boolean cancelingDiskTransfer() { return diskTransfer != null && diskTransfer.canceled(); }
 

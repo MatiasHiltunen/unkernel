@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Copyright (C) 2026 The Unkernel contributors -->
+<!-- Artwork adapted from the MIT-licensed web icons by Pooya Parsa <pooya@pi0.io>. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#EDEDED" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4.8,4h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M10.8,4h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M16.8,4h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M4.8,10h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M10.8,10h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M16.8,10h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M4.8,16h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M10.8,16h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z M16.8,16h2.4q0.8,0 0.8,0.8v2.4q0,0.8 -0.8,0.8h-2.4q-0.8,0 -0.8,-0.8v-2.4q0,-0.8 0.8,-0.8z" />
+</vector>

@@ -4,10 +4,13 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#A2EBB5</item>
-        <item name="android:windowBackground">#161D1B</item>
-        <item name="android:statusBarColor">#161D1B</item>
-        <item name="android:navigationBarColor">#161D1B</item>
+        <item name="android:colorAccent">#45D483</item>
+        <item name="android:windowBackground">#0A0A0A</item>
+        <item name="android:colorBackgroundFloating">#161616</item>
+        <item name="android:textColorPrimary">#EDEDED</item>
+        <item name="android:textColorSecondary">#A1A1A1</item>
+        <item name="android:statusBarColor">#0A0A0A</item>
+        <item name="android:navigationBarColor">#0A0A0A</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

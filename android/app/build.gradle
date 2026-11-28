@@ -44,8 +44,8 @@ android {
         manifestPlaceholders.unkernelLabel = sideBySide ? 'Unkernel Preview' : 'Unkernel'
         minSdk minAndroidApi
         targetSdk 35
-        versionCode 10
-        versionName '0.5.4'
+        versionCode 11
+        versionName '0.6.0'
         ndk.abiFilters.addAll(abis)
     }
 
@@ -178,6 +178,7 @@ def packageNotices = tasks.register('packageNotices', Sync) {
         from(rootProject.file('licenses'))
         from(preparedGuest) { include 'streams-LICENSE.txt' }
         from(rootProject.file('../LICENSE')) { rename { 'GPL-2.0.txt' } }
+        from(rootProject.file('../LICENSE-MIT')) { rename { 'Desktop-MIT.txt' } }
         from(rootProject.file('../THIRD-PARTY.md')) { rename { 'Guest.md' } }
     }
 }

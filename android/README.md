@@ -9,23 +9,25 @@ single-CPU kernel with 128 MiB to 4 GiB of guest RAM.
 
 ## Use the guest
 
-- **Terminal.** Tap the terminal to open the keyboard. The key bar provides
-  Ctrl, Esc, Tab and the arrows. Run `poweroff` for a clean shutdown. The
-  toolbar's **Stop** button stops the VM immediately.
-- **Guest memory.** The toolbar shows the current allocation. Automatic uses
+- **Desktop.** Use the Dock or search for an app in Launchpad. Phones show one
+  window at a time. On wider screens, drag windows by their title bars or use
+  their maximize controls. Choose a wallpaper in **Settings → Desktop**.
+- **Terminal.** Tap the console to open the keyboard. The scrollable key bar
+  has Ctrl, Esc, Tab, arrows and shell shortcuts. Run `poweroff` for a clean
+  shutdown. **Control Center → Stop** stops the VM immediately.
+- **Guest memory.** The top bar shows the current allocation. Automatic uses
   Android's available RAM at boot and leaves room for Android and Wasmtime.
-  To choose a size, open **Guest memory** from the toolbar menu, run `poweroff`,
-  and tap **Start**. Changing the allocation keeps the guest's disk. Prefer Automatic
-  when sharing RAM with other apps, since Android can terminate the guest app
-  under memory pressure.
+  Change the allocation in **Settings → Guest → Guest memory**, run `poweroff`,
+  and tap **Start** in Control Center. Changing the allocation keeps the guest's
+  disk. Prefer Automatic when sharing RAM with other apps.
 - **Network.** Alpine configures `eth0` using DHCP. Outbound IPv4 TCP and UDP
   use Android's network connection, and name lookups use Android's DNS
   resolver. For example, run `sudo apk update` to check the Alpine repositories.
 - **Files.** The guest's persistent ext4 disk stores changes across boots.
-  For file transfers, open **Shared files** from the toolbar menu or select
-  the app's name in Android Files. The same folder is mounted read/write at
+  For file transfers, open **Shared files** from Launchpad or select the app's
+  name in Android Files. The same folder is mounted read/write at
   `/mnt/android` in Alpine. Copy ordinary files and folders through it.
-- **Display and sound.** Select **Display** from the toolbar menu to see a
+- **Display and sound.** Select **Display** in the Dock to see a
   program using `/dev/fb0`. Touch acts as an absolute pointer. A physical
   keyboard sends evdev events while the display is focused. Guest ALSA and
   OSS playback use Android audio output.
@@ -40,22 +42,21 @@ framebuffer. GPU acceleration and VM snapshots are still unavailable.
 
 ## Back up and restore a guest disk
 
-Run `poweroff` in Alpine, then open **Guest disk → Back up disk** from
-the toolbar menu. Save the `.ext4.gz` archive using Android Files. The
-archive contains the Alpine disk, including home files and installed packages.
-Use **Shared files** from the app menu to copy `/mnt/android` through
-Android Files.
+Run `poweroff` in Alpine, then open **Settings → Guest → Back up disk**.
+Save the `.ext4.gz` archive using Android Files. The archive contains the Alpine
+disk, including home files and installed packages.
+Use **Shared files** in Launchpad to copy `/mnt/android` through Android Files.
 
-With Alpine stopped, open **Guest disk → Restore disk**, select the archive,
+With Alpine stopped, open **Settings → Guest → Restore disk**, select the archive,
 and confirm the replacement. Restore verifies the gzip stream and ext4
 superblock and geometry before installing a sparse image in the app's private
 storage. It needs enough free space to stage the imported disk beside the
-current one. The toolbar's **Cancel** button stops the transfer before the
+current one. **Control Center → Cancel** stops the transfer before the
 replacement is committed.
 
 For older debuggable APKs, run `poweroff` in the original app and export the
 guest disk with ADB. Use `dev.unkernel.android.preview` for the Preview app.
-The resulting archive can be restored using the new app's **Guest disk** menu.
+The resulting archive can be restored using **Settings → Guest → Restore disk**.
 
 ```bash
 set -e -o pipefail
