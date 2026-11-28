@@ -9,7 +9,7 @@ final class NativeVm {
 
     static native long create();
     static native int run(long session, String assets, String dataDisk, String cache, String kernelDigest,
-                          String sharedFolder);
+                          String sharedFolder, int memoryMiB);
     static native byte[] read(long session);
     static native void write(long session, byte[] input);
     static native void resize(long session, int columns, int rows);

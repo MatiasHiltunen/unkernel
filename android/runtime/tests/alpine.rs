@@ -8,11 +8,11 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use unkernel_android::{Console, run};
+use unkernel_android::{BootOptions, Console, run_configured};
 
 #[test]
 #[ignore = "uses the prepared Android kernel and distro assets"]
-fn boots_alpine_and_retains_the_data_disk() {
+fn changing_guest_memory_keeps_the_alpine_disk() {
     let assets = PathBuf::from(
         env::var_os("UNKERNEL_ANDROID_ASSETS")
             .expect("set UNKERNEL_ANDROID_ASSETS to the prepared asset directory"),
@@ -29,6 +29,7 @@ fn boots_alpine_and_retains_the_data_disk() {
     let first = boot(
         &assets,
         &temporary,
+        128,
         "uname -m; cat /etc/alpine-release; stty size; seq 100 | tail -n 1; \
          printf '%s-%s\\n' disk retained > /home/user/android-test; sync; poweroff",
     );
@@ -39,11 +40,24 @@ fn boots_alpine_and_retains_the_data_disk() {
         );
     }
 
-    let second = boot(&assets, &temporary, "cat /home/user/android-test; poweroff");
+    let second = boot(
+        &assets,
+        &temporary,
+        768,
+        "awk '/^MemTotal:/{print \"ram-kib\",$2}' /proc/meminfo; cat /home/user/android-test; poweroff",
+    );
+    let guest_kib = second.lines().find_map(|line| {
+        line.strip_prefix("ram-kib ")
+            .and_then(|value| value.parse::<u32>().ok())
+    });
+    assert!(
+        guest_kib.is_some_and(|size| (700 * 1024..=768 * 1024).contains(&size)),
+        "{second}"
+    );
     assert!(second.contains("\r\ndisk-retained\r\n"), "{second}");
 }
 
-fn boot(assets: &Path, temporary: &Path, command: &str) -> String {
+fn boot(assets: &Path, temporary: &Path, memory_mib: u32, command: &str) -> String {
     let console = Arc::new(Console::default());
     console.resize(100, 30);
     let vm_console = Arc::clone(&console);
@@ -51,7 +65,19 @@ fn boot(assets: &Path, temporary: &Path, command: &str) -> String {
     let alpine = assets.join("alpine.erofs");
     let data = temporary.join("kwdata.ext4");
     let cache = temporary.join("cache");
-    let vm = thread::spawn(move || run(&kernel, &alpine, &data, Some(&cache), vm_console));
+    let vm = thread::spawn(move || {
+        run_configured(
+            &kernel,
+            &alpine,
+            &data,
+            Some(&cache),
+            vm_console,
+            BootOptions {
+                memory_mib,
+                ..BootOptions::default()
+            },
+        )
+    });
     let output = Arc::clone(&console);
     let (tx, rx) = mpsc::channel();
     let reader = thread::spawn(move || {

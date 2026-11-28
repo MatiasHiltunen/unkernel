@@ -5,19 +5,23 @@
 
 The app boots Alpine Linux on Android 8.0 or later. It ships the kernel and
 read-only Alpine image in the APK, so boot works offline. It runs the
-single-CPU kernel with 128 MiB of guest RAM.
+single-CPU kernel with 128 MiB to 2 GiB of guest RAM.
 
 ## Use the guest
 
 - **Terminal.** Tap the terminal to open the keyboard. The key bar provides
   Ctrl, Esc, Tab and the arrows. Run `poweroff` for a clean shutdown. The
   toolbar's **Stop** button stops the VM immediately.
+- **Guest memory.** The toolbar shows the current allocation. By default the
+  app picks a size based on Android's available RAM at boot. To choose a size,
+  open **Guest memory** from the toolbar menu, run `poweroff`, and tap
+  **Start**. Changing the allocation keeps the guest's disk.
 - **Network.** Alpine configures `eth0` using DHCP. Outbound IPv4 TCP and UDP
   use Android's network connection, and name lookups use Android's DNS
   resolver. For example, run `sudo apk update` to check the Alpine repositories.
 - **Files.** The guest's persistent ext4 disk stores changes across boots.
   For file transfers, open **Shared files** from the toolbar menu or select
-  **Unkernel** in Android Files. The same folder is mounted read/write at
+  the app's name in Android Files. The same folder is mounted read/write at
   `/mnt/android` in Alpine. Copy ordinary files and folders through it.
 - **Display and sound.** Select **Display** from the toolbar menu to see a
   program using `/dev/fb0`. Touch acts as an absolute pointer. A physical
@@ -65,6 +69,11 @@ assets. To try a local guest build, pass
 Use a memory32 UP bundle with its initramfs, command line and data disk
 template intact.
 
+Use the same debug keystore to update an installed build. Build with
+`-PsideBySide=true` to install **Unkernel Preview** next to **Unkernel**.
+Each app has its own guest disk and shared folder. To move files between
+them, copy through the two folders in Android Files.
+
 ## Check the guest boot on a Linux or macOS host
 
 ```sh
@@ -75,5 +84,6 @@ UNKERNEL_ANDROID_ASSETS="$PWD/build/smoke-assets" \
 ```
 
 The smoke tests check the console, AArch64 user space, clean power-off,
-ext4 persistence, DHCP, DNS, TCP, UDP, shared files, framebuffer output,
-pointer input and PCM playback. The `services` test uses local host sockets.
+guest RAM selection, disk persistence across RAM changes, DHCP, DNS, TCP,
+UDP, shared files, framebuffer output, pointer input and PCM playback. The
+`services` test uses local host sockets.

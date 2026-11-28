@@ -52,7 +52,7 @@ public final class SharedFilesProvider extends DocumentsProvider {
             cursor.newRow()
                 .add(Root.COLUMN_ROOT_ID, ROOT)
                 .add(Root.COLUMN_DOCUMENT_ID, ROOT)
-                .add(Root.COLUMN_TITLE, "Unkernel")
+                .add(Root.COLUMN_TITLE, label())
                 .add(Root.COLUMN_SUMMARY, "Shared with /mnt/android")
                 .add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE)
                 .add(Root.COLUMN_ICON, R.drawable.ic_unkernel)
@@ -181,13 +181,13 @@ public final class SharedFilesProvider extends DocumentsProvider {
         return id.substring(0, slash);
     }
 
-    private static void include(MatrixCursor cursor, File file, String id) {
+    private void include(MatrixCursor cursor, File file, String id) {
         boolean directory = file.isDirectory();
         int flags = directory ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE;
         if (!ROOT.equals(id)) flags |= Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME;
         cursor.newRow()
             .add(Document.COLUMN_DOCUMENT_ID, id)
-            .add(Document.COLUMN_DISPLAY_NAME, ROOT.equals(id) ? "Unkernel" : file.getName())
+            .add(Document.COLUMN_DISPLAY_NAME, ROOT.equals(id) ? label() : file.getName())
             .add(Document.COLUMN_MIME_TYPE, directory ? Document.MIME_TYPE_DIR : mime(file))
             .add(Document.COLUMN_FLAGS, flags)
             .add(Document.COLUMN_SIZE, directory ? null : file.length())
@@ -204,6 +204,11 @@ public final class SharedFilesProvider extends DocumentsProvider {
 
     private String authority() {
         return getContext().getPackageName() + ".files";
+    }
+
+    private String label() {
+        Context context = getContext();
+        return context.getApplicationInfo().loadLabel(context.getPackageManager()).toString();
     }
 
     private void notifyChildren(String id) {

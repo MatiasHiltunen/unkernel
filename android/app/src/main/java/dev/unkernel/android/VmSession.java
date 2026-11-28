@@ -2,7 +2,9 @@
 // Copyright (C) 2026 The Unkernel contributors
 package dev.unkernel.android;
 
+import android.app.ActivityManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -22,11 +24,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 
 final class VmSession extends TerminalOutput {
+    static final int[] MEMORY_CHOICES = {0, 128, 256, 512, 768, 1024, 1536, 2048};
+    private static final String MEMORY_KEY = "guest_ram_mib";
+    private static final long MIB = 1024L * 1024L;
+
     interface Listener {
         void changed();
     }
 
     private final Context context;
+    private final SharedPreferences preferences;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Listener listener;
     private long handle;
@@ -34,6 +41,7 @@ final class VmSession extends TerminalOutput {
     private int rows = 24;
     private int cellWidth = 8;
     private int cellHeight = 16;
+    private int activeMemoryMiB;
     private String status = "Stopped";
     private boolean stopping;
     private boolean booting;
@@ -41,13 +49,41 @@ final class VmSession extends TerminalOutput {
 
     VmSession(Context context) {
         this.context = context.getApplicationContext();
+        preferences = this.context.getSharedPreferences("vm", Context.MODE_PRIVATE);
         terminal = newTerminal();
     }
 
     TerminalEmulator terminal() { return terminal; }
-    String status() { return status; }
+    String status() { return active() ? status + " · " + activeMemoryMiB + " MiB" : status; }
     boolean active() { return handle != 0; }
     boolean stopping() { return stopping; }
+
+    int memoryChoice() {
+        int saved = preferences.getInt(MEMORY_KEY, 0);
+        for (int size : MEMORY_CHOICES) {
+            if (size == saved) return saved;
+        }
+        return 0;
+    }
+
+    void setMemoryChoice(int size) {
+        preferences.edit().putInt(MEMORY_KEY, size).apply();
+    }
+
+    int automaticMemory() {
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        if (manager == null) return 128;
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(memory);
+        // Leave room for Android, Wasmtime and device bridges outside guest RAM.
+        long budget = Math.min(memory.totalMem / 3, memory.availMem - memory.threshold - 192 * MIB);
+        if (manager.isLowRamDevice()) budget = Math.min(budget, 512 * MIB);
+        for (int index = MEMORY_CHOICES.length - 1; index > 1; index--) {
+            int size = MEMORY_CHOICES[index];
+            if (size * MIB <= budget) return size;
+        }
+        return 128;
+    }
 
     void setListener(Listener listener) {
         this.listener = listener;
@@ -59,8 +95,11 @@ final class VmSession extends TerminalOutput {
 
     void start() {
         if (active()) return;
+        int size = memoryChoice();
+        int memoryMiB = size == 0 ? automaticMemory() : size;
         long id = NativeVm.create();
         handle = id;
+        activeMemoryMiB = memoryMiB;
         terminal = newTerminal();
         NativeVm.resize(id, columns, rows);
         status = "Booting Alpine";
@@ -84,7 +123,7 @@ final class VmSession extends TerminalOutput {
                 Path cache = context.getCacheDir().toPath().resolve("wasmtime");
                 Files.createDirectories(cache);
                 exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString(), digest,
-                        SharedFilesProvider.folder(context).getAbsolutePath());
+                        SharedFilesProvider.folder(context).getAbsolutePath(), memoryMiB);
             } catch (IOException | RuntimeException error) {
                 String message = "\r\n[Unkernel] " + error.getMessage() + "\r\n";
                 ui.post(() -> append(message.getBytes(StandardCharsets.UTF_8)));

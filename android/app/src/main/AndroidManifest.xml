@@ -7,7 +7,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_unkernel"
-        android:label="Unkernel"
+        android:label="${unkernelLabel}"
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"

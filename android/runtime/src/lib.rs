@@ -50,6 +50,20 @@ impl std::error::Error for Exit {}
 
 pub const STOPPED: i32 = 130;
 
+pub struct BootOptions<'a> {
+    pub memory_mib: u32,
+    pub services: Option<GuestServices<'a>>,
+}
+
+impl Default for BootOptions<'_> {
+    fn default() -> Self {
+        Self {
+            memory_mib: 128,
+            services: None,
+        }
+    }
+}
+
 struct Host {
     console: Arc<Console>,
     memory: Option<Memory>,
@@ -149,15 +163,7 @@ pub fn run(
     cache: Option<&Path>,
     console: Arc<Console>,
 ) -> Result<i32> {
-    run_guest(
-        kernel,
-        alpine,
-        data,
-        cache,
-        console,
-        None,
-        |engine, wasm| Module::new(engine, wasm),
-    )
+    run_configured(kernel, alpine, data, cache, console, BootOptions::default())
 }
 
 /// Boot a kernel with the Android Ethernet and host file devices.
@@ -169,13 +175,35 @@ pub fn run_with_services(
     console: Arc<Console>,
     devices: GuestServices<'_>,
 ) -> Result<i32> {
+    run_configured(
+        kernel,
+        alpine,
+        data,
+        cache,
+        console,
+        BootOptions {
+            services: Some(devices),
+            ..BootOptions::default()
+        },
+    )
+}
+
+/// Boot the Android UP bundle with the specified guest RAM and devices.
+pub fn run_configured(
+    kernel: &Path,
+    alpine: &Path,
+    data: &Path,
+    cache: Option<&Path>,
+    console: Arc<Console>,
+    options: BootOptions<'_>,
+) -> Result<i32> {
     run_guest(
         kernel,
         alpine,
         data,
         cache,
         console,
-        Some(devices),
+        options,
         |engine, wasm| Module::new(engine, wasm),
     )
 }
@@ -188,6 +216,7 @@ fn run_apk(
     console: Arc<Console>,
     digest: &str,
     shared: &Path,
+    memory_mib: u32,
 ) -> Result<i32> {
     use sha2::{Digest, Sha256};
     run_guest(
@@ -196,11 +225,14 @@ fn run_apk(
         data,
         Some(cache),
         console,
-        Some(GuestServices {
-            shared_folder: shared,
-            streams: &assets.join("streams.js"),
-            host_loopback: false,
-        }),
+        BootOptions {
+            memory_mib,
+            services: Some(GuestServices {
+                shared_folder: shared,
+                streams: &assets.join("streams.js"),
+                host_loopback: false,
+            }),
+        },
         |engine, _| {
             let compiled = fs::read(assets.join("kernel.cwasm"))?;
             ensure!(
@@ -221,7 +253,7 @@ fn run_guest(
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
-    devices: Option<GuestServices<'_>>,
+    options: BootOptions<'_>,
     load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
 ) -> Result<i32> {
     let result = boot(
@@ -230,7 +262,7 @@ fn run_guest(
         data,
         cache,
         console.clone(),
-        devices,
+        options,
         load,
     );
     if let Err(error) = &result {
@@ -246,9 +278,16 @@ fn boot(
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
-    devices: Option<GuestServices<'_>>,
+    options: BootOptions<'_>,
     load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
 ) -> Result<i32> {
+    let memory_mib = options.memory_mib;
+    ensure!(
+        (128..=2048).contains(&memory_mib),
+        "guest RAM must be 128 to 2048 MiB"
+    );
+    // Linux sizes its RAM at boot from the fixed number of 64 KiB pages.
+    let pages = memory_mib * 16;
     let wasm = fs::read(metadata)?;
     let boot = BootSections::read(&wasm)?;
     let mut config = kernel_config();
@@ -261,7 +300,6 @@ fn boot(
     }
     let engine = Engine::new(&config)?;
     let module = load(&engine, &wasm)?;
-    const PAGES: u32 = 128 * 16; // 128 MiB with fixed bounds, as in the SDK.
     let needed_memory = module
         .imports()
         .find_map(|import| {
@@ -280,14 +318,15 @@ fn boot(
         "the Android host requires the single-CPU, memory32 kernel"
     );
     ensure!(
-        needed_memory.minimum() <= u64::from(PAGES)
+        needed_memory.minimum() <= u64::from(pages)
             && needed_memory
                 .maximum()
-                .is_none_or(|max| u64::from(PAGES) <= max),
-        "kernel memory bounds reject 128 MiB"
+                .is_none_or(|max| u64::from(pages) <= max),
+        "kernel memory bounds reject {memory_mib} MiB"
     );
 
-    let devices = devices
+    let devices = options
+        .services
         .map(|options| services::Devices::start(options, Arc::clone(&console)))
         .transpose()?;
     let mut store = Store::new(
@@ -311,7 +350,8 @@ fn boot(
         },
     );
     drop(wasm);
-    let memory = Memory::new(&mut store, MemoryType::new(PAGES, Some(PAGES)))?;
+    let memory = Memory::new(&mut store, MemoryType::new(pages, Some(pages)))
+        .map_err(|error| format_err!("cannot allocate {memory_mib} MiB for Alpine: {error}"))?;
     store.data_mut().memory = Some(memory);
 
     let mut linker = Linker::new(&engine);

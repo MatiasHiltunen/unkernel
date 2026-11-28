@@ -3,6 +3,7 @@
 package dev.unkernel.android;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -67,7 +68,7 @@ public final class MainActivity extends Activity {
         LinearLayout identity = new LinearLayout(this);
         identity.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Unkernel");
+        title.setText(getApplicationInfo().loadLabel(getPackageManager()));
         title.setTextSize(21);
         title.setTextColor(TEXT);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -170,6 +171,10 @@ public final class MainActivity extends Activity {
             openSharedFiles();
             return true;
         });
+        popup.getMenu().add("Guest memory").setOnMenuItemClickListener(item -> {
+            chooseMemory();
+            return true;
+        });
         popup.getMenu().add("Show keyboard").setOnMenuItemClickListener(item -> {
             showDisplay(false);
             terminal.showKeyboard();
@@ -191,6 +196,26 @@ public final class MainActivity extends Activity {
         popup.show();
     }
 
+    private void chooseMemory() {
+        int[] sizes = VmSession.MEMORY_CHOICES;
+        String[] labels = new String[sizes.length];
+        labels[0] = "Automatic (" + session.automaticMemory() + " MiB)";
+        int selected = 0;
+        int saved = session.memoryChoice();
+        for (int index = 1; index < sizes.length; index++) {
+            labels[index] = sizes[index] + " MiB";
+            if (sizes[index] == saved) selected = index;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Guest memory for next boot")
+                .setSingleChoiceItems(labels, selected, (dialog, index) -> {
+                    session.setMemoryChoice(sizes[index]);
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void openSharedFiles() {
         String authority = getPackageName() + ".files";
         Intent open = new Intent(Intent.ACTION_VIEW)
@@ -206,7 +231,8 @@ public final class MainActivity extends Activity {
             try {
                 startActivity(browse);
             } catch (ActivityNotFoundException noPicker) {
-                Toast.makeText(this, "Open Unkernel in Android Files", Toast.LENGTH_LONG).show();
+                CharSequence app = getApplicationInfo().loadLabel(getPackageManager());
+                Toast.makeText(this, "Open " + app + " in Android Files", Toast.LENGTH_LONG).show();
             }
         }
     }

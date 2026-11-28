@@ -43,6 +43,7 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_run(
     cache: JString,
     digest: JString,
     shared: JString,
+    memory_mib: jint,
 ) -> jint {
     let Some(console) = get(id) else { return 254 };
     let input = (|| -> jni::errors::Result<_> {
@@ -57,7 +58,16 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_run(
         console.finish();
         return 254;
     };
-    crate::run_apk(&assets, &data, &cache, console, &digest, &shared).unwrap_or(254)
+    crate::run_apk(
+        &assets,
+        &data,
+        &cache,
+        console,
+        &digest,
+        &shared,
+        u32::try_from(memory_mib).unwrap_or(0),
+    )
+    .unwrap_or(254)
 }
 
 #[unsafe(no_mangle)]
