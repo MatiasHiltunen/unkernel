@@ -3,12 +3,32 @@
 
 # Unkernel for Android
 
-The app boots Alpine Linux to a native, interactive terminal on Android 8.0
-or later. It ships the kernel and read-only Alpine image in the APK, so boot
-works offline. Changes go to a sparse ext4 image in the app's private files.
-Tap the terminal to open the keyboard. The key bar provides Ctrl, Esc, Tab
-and the arrow keys. Use `poweroff` in the shell for a clean guest shutdown.
-The toolbar's **Stop** button stops the VM immediately.
+The app boots Alpine Linux on Android 8.0 or later. It ships the kernel and
+read-only Alpine image in the APK, so boot works offline. It runs the
+single-CPU kernel with 128 MiB of guest RAM.
+
+## Use the guest
+
+- **Terminal.** Tap the terminal to open the keyboard. The key bar provides
+  Ctrl, Esc, Tab and the arrows. Run `poweroff` for a clean shutdown. The
+  toolbar's **Stop** button stops the VM immediately.
+- **Network.** Alpine configures `eth0` using DHCP. Outbound IPv4 TCP and UDP
+  use Android's network connection, and name lookups use Android's DNS
+  resolver. For example, run `sudo apk update` to check the Alpine repositories.
+- **Files.** The guest's persistent ext4 disk stores changes across boots.
+  For file transfers, open **Shared files** from the toolbar menu or select
+  **Unkernel** in Android Files. The same folder is mounted read/write at
+  `/mnt/android` in Alpine. Copy ordinary files and folders through it.
+- **Display and sound.** Select **Display** from the toolbar menu to see a
+  program using `/dev/fb0`. Touch acts as an absolute pointer. A physical
+  keyboard sends evdev events while the display is focused. Guest ALSA and
+  OSS playback use Android audio output.
+
+Use TCP or UDP to check hosts beyond the guest's virtual gateway. IPv6 and
+inbound port forwarding remain unavailable. Display apps use a software
+framebuffer. GPU acceleration and VM snapshots are still unavailable.
+
+## Runtime
 
 The Rust host cross-compiles Wasmtime and Cranelift for ARM64 and x86-64.
 Binaryen Asyncify lets Wasmtime park and resume Linux tasks, with saved
@@ -18,14 +38,15 @@ The build precompiles the kernel for each packaged ABI so the first launch
 can load native code directly. Wasmtime caches the hot guest code in
 Android's app cache.
 
-This app runs the single-CPU kernel with 128 MiB of guest RAM. Networking,
-graphical guest devices, audio, vsock and snapshots are outside the Android
-terminal app's current scope.
+The guest uses Unkernel's Ethernet and vsock protocol code in an embedded
+QuickJS context. Android sockets carry network traffic. The shared folder
+uses a 9P export over vsock. Android apps can access the export through the
+system document picker.
 
 ## Build and install
 
-Use a Linux or macOS host with JDK 17 or later, Python 3.11 or later, Rust
-1.95 or later, Android SDK 35 and NDK r28c (`28.2.13676358`). Set
+Use a Linux or macOS host with JDK 17 or later, Python 3.11 or later, Node.js
+24 or later, Rust 1.95 or later, Android SDK 35 and NDK r28c (`28.2.13676358`). Set
 `ANDROID_HOME` to the SDK path or set `sdk.dir` in `android/local.properties`.
 On macOS, set `WASM_OPT` to the Binaryen 133 `wasm-opt` executable. The
 Linux build downloads it automatically.
@@ -49,8 +70,10 @@ template intact.
 ```sh
 python3 prepare-assets.py build/smoke-assets --cache build/downloads
 UNKERNEL_ANDROID_ASSETS="$PWD/build/smoke-assets" \
-  cargo test --release --locked --manifest-path runtime/Cargo.toml --test alpine -- --ignored
+  cargo test --release --locked --manifest-path runtime/Cargo.toml \
+    --test alpine --test services -- --ignored
 ```
 
-The smoke test boots Alpine twice. It checks terminal size, AArch64 user
-space, a process pipeline, clean power-off and persistence across boots.
+The smoke tests check the console, AArch64 user space, clean power-off,
+ext4 persistence, DHCP, DNS, TCP, UDP, shared files, framebuffer output,
+pointer input and PCM playback. The `services` test uses local host sockets.

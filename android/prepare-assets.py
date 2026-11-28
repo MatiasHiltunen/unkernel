@@ -23,6 +23,8 @@ BINARYEN_HASHES = {
     "x86_64": "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489",
     "aarch64": "89c07ea56faf38d0fbecf36ca8ec0721756716185f265b568e133d427f299bf8",
 }
+STREAMS_VERSION = "4.2.0"
+STREAMS_SHA256 = "b9114db178bc4217c40da0372d5fc4a7e503396819190d39757afec293adb1a5"
 STACK_MEMORY = b"__kw_asyncify_memory"
 
 
@@ -70,6 +72,17 @@ def binaryen(cache):
             extracted.chmod(0o755)
             extracted.replace(tool)
     return str(tool)
+
+
+def prepare_streams(cache, out):
+    name = f"web-streams-polyfill-{STREAMS_VERSION}.tgz"
+    prefix = "https://registry.npmjs.org/web-streams-polyfill/-"
+    archive = verified_download(f"{prefix}/{name}", cache / name, STREAMS_SHA256)
+    with tarfile.open(archive) as package:
+        for member, filename in (("package/dist/polyfill.js", "streams.js"),
+                                 ("package/LICENSE", "streams-LICENSE.txt")):
+            with package.extractfile(member) as source, (out / filename).open("wb") as target:
+                shutil.copyfileobj(source, target)
 
 
 def uleb(data, offset):
@@ -162,6 +175,7 @@ def main():
         source_wasm, metadata = adapt_kernel(kernel.read_bytes())
         source.write_bytes(source_wasm)
         (temp / "boot.wasm").write_bytes(metadata)
+        prepare_streams(cache, temp)
         compiled = temp / "kernel.wasm"
         subprocess.run([
             binaryen(cache), str(source), "--enable-multimemory", "--asyncify",
@@ -171,13 +185,15 @@ def main():
         ], check=True)
         shutil.copyfile(alpine, temp / "alpine.erofs")
         digest = hashlib.sha256()
-        for file in (temp / "boot.wasm", temp / "alpine.erofs"):
+        for file in (temp / "boot.wasm", temp / "alpine.erofs", temp / "streams.js"):
             with file.open("rb") as stream:
                 digest.update(hashlib.file_digest(stream, "sha256").digest())
         (temp / "asset-id").write_text(digest.hexdigest()[:32] + "\n", encoding="ascii")
         compiled.replace(out / compiled.name)
         (temp / "alpine.erofs").replace(out / "alpine.erofs")
         (temp / "boot.wasm").replace(out / "boot.wasm")
+        (temp / "streams.js").replace(out / "streams.js")
+        (temp / "streams-LICENSE.txt").replace(out / "streams-LICENSE.txt")
         (temp / "asset-id").replace(out / "asset-id")
 
 

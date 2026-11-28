@@ -4,6 +4,8 @@ package dev.unkernel.android;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.ClipboardManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -11,14 +13,17 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public final class MainActivity extends Activity {
     private static final int SURFACE = Color.rgb(22, 29, 27);
@@ -30,11 +35,15 @@ public final class MainActivity extends Activity {
     private VmSession session;
     private TerminalSurface terminal;
     private TextView status;
+    private GuestDisplay display;
+    private LinearLayout keys;
+    private boolean showingDisplay;
     private Button power;
     private Button control;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        showingDisplay = savedInstanceState != null && savedInstanceState.getBoolean("display");
         VmSession retained = (VmSession) getLastNonConfigurationInstance();
         session = retained != null ? retained : new VmSession(this);
 
@@ -83,9 +92,13 @@ public final class MainActivity extends Activity {
 
         terminal = new TerminalSurface(this, session, this::update);
         terminal.setPadding(dp(8), dp(6), dp(6), dp(4));
-        root.addView(terminal, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout surface = new FrameLayout(this);
+        display = new GuestDisplay(this, session);
+        surface.addView(terminal, new FrameLayout.LayoutParams(-1, -1));
+        surface.addView(display, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout keys = new LinearLayout(this);
+        keys = new LinearLayout(this);
         keys.setGravity(Gravity.CENTER_VERTICAL);
         keys.setPadding(dp(3), dp(2), dp(3), dp(2));
         control = button("Ctrl");
@@ -99,11 +112,32 @@ public final class MainActivity extends Activity {
         key(keys, "→", "Right arrow", KeyEvent.KEYCODE_DPAD_RIGHT);
         root.addView(keys);
         setContentView(root);
-        terminal.requestFocus();
+        showDisplay(showingDisplay);
 
         session.setListener(this::update);
         if (retained == null) session.start();
         update();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putBoolean("display", showingDisplay);
+        super.onSaveInstanceState(out);
+    }
+
+    private void showDisplay(boolean show) {
+        showingDisplay = show;
+        terminal.setVisibility(show ? View.GONE : View.VISIBLE);
+        display.setVisibility(show ? View.VISIBLE : View.GONE);
+        keys.setVisibility(show ? View.GONE : View.VISIBLE);
+        if (show) {
+            if (display.getWindowToken() != null) {
+                getSystemService(android.view.inputmethod.InputMethodManager.class)
+                        .hideSoftInputFromWindow(display.getWindowToken(), 0);
+            }
+            display.requestFocus();
+        } else {
+            terminal.requestFocus();
+        }
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
@@ -123,11 +157,21 @@ public final class MainActivity extends Activity {
         power.setEnabled(!session.stopping());
         control.setSelected(terminal.control());
         terminal.update();
+        display.sessionChanged();
     }
 
     private void showMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add(showingDisplay ? "Terminal" : "Display").setOnMenuItemClickListener(item -> {
+            showDisplay(!showingDisplay);
+            return true;
+        });
+        popup.getMenu().add("Shared files").setOnMenuItemClickListener(item -> {
+            openSharedFiles();
+            return true;
+        });
         popup.getMenu().add("Show keyboard").setOnMenuItemClickListener(item -> {
+            showDisplay(false);
             terminal.showKeyboard();
             return true;
         });
@@ -145,6 +189,26 @@ public final class MainActivity extends Activity {
             return true;
         });
         popup.show();
+    }
+
+    private void openSharedFiles() {
+        String authority = getPackageName() + ".files";
+        Intent open = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(DocumentsContract.buildRootUri(authority, SharedFilesProvider.ROOT),
+                                DocumentsContract.Root.MIME_TYPE_ITEM);
+        try {
+            startActivity(open);
+        } catch (ActivityNotFoundException unavailable) {
+            Intent browse = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                            DocumentsContract.buildDocumentUri(authority, SharedFilesProvider.ROOT));
+            try {
+                startActivity(browse);
+            } catch (ActivityNotFoundException noPicker) {
+                Toast.makeText(this, "Open Unkernel in Android Files", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private Button button(String label) {

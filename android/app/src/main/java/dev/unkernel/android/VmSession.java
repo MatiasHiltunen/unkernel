@@ -83,7 +83,8 @@ final class VmSession extends TerminalOutput {
                 Path data = context.getFilesDir().toPath().resolve("kwdata.ext4");
                 Path cache = context.getCacheDir().toPath().resolve("wasmtime");
                 Files.createDirectories(cache);
-                exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString(), digest);
+                exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString(), digest,
+                        SharedFilesProvider.folder(context).getAbsolutePath());
             } catch (IOException | RuntimeException error) {
                 String message = "\r\n[Unkernel] " + error.getMessage() + "\r\n";
                 ui.post(() -> append(message.getBytes(StandardCharsets.UTF_8)));
@@ -117,6 +118,7 @@ final class VmSession extends TerminalOutput {
                 ui.post(() -> onExit(id, exit[0]));
             }
         }, "unkernel-console").start();
+        new Thread(() -> GuestAudio.play(id), "unkernel-audio").start();
         worker.start();
     }
 
@@ -149,6 +151,18 @@ final class VmSession extends TerminalOutput {
     void send(String keys) {
         byte[] data = keys.getBytes(StandardCharsets.UTF_8);
         write(data, 0, data.length);
+    }
+
+    long frame(int[] output) {
+        return active() ? NativeVm.frame(handle, output) : -1;
+    }
+
+    void pointer(int x, int y, int button) {
+        if (active()) NativeVm.pointer(handle, x, y, button);
+    }
+
+    void key(int code, boolean down) {
+        if (active()) NativeVm.key(handle, code, down);
     }
 
     private void append(byte[] bytes) {
@@ -196,6 +210,7 @@ final class VmSession extends TerminalOutput {
         Path directory = context.getCacheDir().toPath().resolve("guest-" + id);
         Files.createDirectories(directory);
         extract("boot.wasm", directory.resolve("boot.wasm"));
+        extract("streams.js", directory.resolve("streams.js"));
         extract("alpine.erofs", directory.resolve("alpine.erofs"));
         extract("aot/" + abi + ".cwasm", directory.resolve("kernel.cwasm"));
         return directory;

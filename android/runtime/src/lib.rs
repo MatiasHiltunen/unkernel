@@ -7,7 +7,9 @@ mod guest_memory;
 mod jit;
 #[cfg(target_os = "android")]
 mod jni;
+mod media;
 mod schedule;
+mod services;
 mod wasi;
 
 use std::fmt;
@@ -27,6 +29,7 @@ use disk::Disk;
 use guest_memory::{array, region_mut, write};
 use jit::Jit;
 use schedule::Scheduler;
+pub use services::Options as GuestServices;
 
 #[derive(Debug)]
 enum Exit {
@@ -58,6 +61,8 @@ struct Host {
     disks: [Disk; 2],
     scheduler: Scheduler,
     jit: Jit,
+    devices: Option<services::Devices>,
+    framebuffer: Option<media::Framebuffer>,
 }
 
 impl Host {
@@ -75,6 +80,7 @@ impl Host {
 }
 
 fn deliver_interrupts(caller: &mut Caller<'_, Host>) -> Result<()> {
+    media::capture(caller)?;
     let Some(address) = caller.data().irq_address else {
         return Ok(());
     };
@@ -143,9 +149,35 @@ pub fn run(
     cache: Option<&Path>,
     console: Arc<Console>,
 ) -> Result<i32> {
-    run_guest(kernel, alpine, data, cache, console, |engine, wasm| {
-        Module::new(engine, wasm)
-    })
+    run_guest(
+        kernel,
+        alpine,
+        data,
+        cache,
+        console,
+        None,
+        |engine, wasm| Module::new(engine, wasm),
+    )
+}
+
+/// Boot a kernel with the Android Ethernet and host file devices.
+pub fn run_with_services(
+    kernel: &Path,
+    alpine: &Path,
+    data: &Path,
+    cache: Option<&Path>,
+    console: Arc<Console>,
+    devices: GuestServices<'_>,
+) -> Result<i32> {
+    run_guest(
+        kernel,
+        alpine,
+        data,
+        cache,
+        console,
+        Some(devices),
+        |engine, wasm| Module::new(engine, wasm),
+    )
 }
 
 #[cfg(target_os = "android")]
@@ -155,6 +187,7 @@ fn run_apk(
     cache: &Path,
     console: Arc<Console>,
     digest: &str,
+    shared: &Path,
 ) -> Result<i32> {
     use sha2::{Digest, Sha256};
     run_guest(
@@ -163,6 +196,11 @@ fn run_apk(
         data,
         Some(cache),
         console,
+        Some(GuestServices {
+            shared_folder: shared,
+            streams: &assets.join("streams.js"),
+            host_loopback: false,
+        }),
         |engine, _| {
             let compiled = fs::read(assets.join("kernel.cwasm"))?;
             ensure!(
@@ -183,9 +221,18 @@ fn run_guest(
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
+    devices: Option<GuestServices<'_>>,
     load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
 ) -> Result<i32> {
-    let result = boot(metadata, alpine, data, cache, console.clone(), load);
+    let result = boot(
+        metadata,
+        alpine,
+        data,
+        cache,
+        console.clone(),
+        devices,
+        load,
+    );
     if let Err(error) = &result {
         console.write(format!("\r\n[Unkernel] {error:#}\r\n").as_bytes());
     }
@@ -199,6 +246,7 @@ fn boot(
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
+    devices: Option<GuestServices<'_>>,
     load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
 ) -> Result<i32> {
     let wasm = fs::read(metadata)?;
@@ -239,6 +287,9 @@ fn boot(
         "kernel memory bounds reject 128 MiB"
     );
 
+    let devices = devices
+        .map(|options| services::Devices::start(options, Arc::clone(&console)))
+        .transpose()?;
     let mut store = Store::new(
         &engine,
         Host {
@@ -255,6 +306,8 @@ fn boot(
             disks: [Disk::alpine(alpine)?, Disk::persistent(data, boot.disk)?],
             scheduler: Scheduler::default(),
             jit: Jit::default(),
+            devices,
+            framebuffer: None,
         },
     );
     drop(wasm);
@@ -267,6 +320,8 @@ fn boot(
     disk::link(&mut linker)?;
     schedule::link(&mut linker)?;
     jit::link(&mut linker)?;
+    services::link(&mut linker)?;
+    media::link(&mut linker)?;
     link_devices(&mut linker)?;
 
     let instance = linker.instantiate(&mut store, &module)?;
@@ -330,27 +385,6 @@ fn link_devices(linker: &mut Linker<Host>) -> Result<()> {
 
     // Probe results mirror the SDK's absent devices. Explicit signatures
     // let the linker catch an incompatible kernel before it enters Linux.
-    linker.func_wrap(MODULE, "wasm_driver_fb_init", || i64::from(ENODEV))?;
-    linker.func_wrap(MODULE, "wasm_driver_fb_mode", || 0i32)?;
-    linker.func_wrap(
-        MODULE,
-        "wasm_driver_fb_attach",
-        |_: i64, _: i32, _: i32, _: i32, _: i32| 0i32,
-    )?;
-    linker.func_wrap(MODULE, "wasm_driver_net_init", |_: i64| -1i64)?;
-    linker.func_wrap(MODULE, "wasm_driver_net_rx_len", || 0i64)?;
-    linker.func_wrap(MODULE, "wasm_driver_net_recv", |_: i64, _: i64| 0i64)?;
-    linker.func_wrap(MODULE, "wasm_driver_net_send", |_: i64, _: i64| 0i64)?;
-    linker.func_wrap(MODULE, "wasm_driver_input_init", || i64::from(ENODEV))?;
-    linker.func_wrap(MODULE, "wasm_driver_input_read", |_: i64, _: i64| 0i64)?;
-    linker.func_wrap(MODULE, "wasm_driver_input_state", |_: i32| {})?;
-    linker.func_wrap(MODULE, "wasm_driver_sound_init", || i64::from(ENODEV))?;
-    linker.func_wrap(
-        MODULE,
-        "wasm_driver_sound_event",
-        |_: i32, _: i32, _: i32, _: i32| {},
-    )?;
-    linker.func_wrap(MODULE, "wasm_driver_sound_write", |_: i64, _: i64| 0i64)?;
     linker.func_wrap(MODULE, "wasm_driver_shm_init", |_: i32| ENODEV)?;
     linker.func_wrap(MODULE, "wasm_driver_shm_request", |_: i64, _: i32| 0i32)?;
     linker.func_wrap(MODULE, "wasm_driver_shm_reply", |_: i32, _: i32| {})?;
@@ -360,15 +394,6 @@ fn link_devices(linker: &mut Linker<Host>) -> Result<()> {
         "wasm_driver_shm_attach",
         |_: i32, _: i32, _: i32, _: i64, _: i64, _: i32| {},
     )?;
-    linker.func_wrap(MODULE, "wasm_driver_vsock_init", |_: i32, _: i32| ENODEV)?;
-    linker.func_wrap(
-        MODULE,
-        "wasm_driver_vsock_send",
-        |_: i64, _: i64, _: i32| ENODEV,
-    )?;
-    linker.func_wrap(MODULE, "wasm_driver_vsock_rx_len", || 0i32)?;
-    linker.func_wrap(MODULE, "wasm_driver_vsock_recv", |_: i64, _: i32| 0i32)?;
-    linker.func_wrap(MODULE, "wasm_driver_vsock_keep", |_: i32, _: i32| 0i32)?;
     linker.func_wrap(MODULE, "wasm_driver_virtio_init", |_: i32| 0i32)?;
     linker.func_wrap(MODULE, "wasm_driver_virtio_features", |_: i32| 0i64)?;
     linker.func_wrap(

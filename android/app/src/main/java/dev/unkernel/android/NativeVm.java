@@ -8,12 +8,17 @@ final class NativeVm {
     }
 
     static native long create();
-    static native int run(long session, String assets, String dataDisk, String cache, String kernelDigest);
+    static native int run(long session, String assets, String dataDisk, String cache, String kernelDigest,
+                          String sharedFolder);
     static native byte[] read(long session);
     static native void write(long session, byte[] input);
     static native void resize(long session, int columns, int rows);
     static native void stop(long session);
     static native void destroy(long session);
+    static native long frame(long session, int[] pixels);
+    static native void pointer(long session, int x, int y, int button);
+    static native void key(long session, int code, boolean down);
+    static native byte[] readAudio(long session);
 
     private NativeVm() {}
 }

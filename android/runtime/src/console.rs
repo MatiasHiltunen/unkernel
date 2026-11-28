@@ -9,6 +9,7 @@ use std::time::Duration;
 const INPUT_LIMIT: usize = 128 * 1024;
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 pub const IRQ_CONSOLE: u32 = 1 << 1;
+const WAKE_HOST: u32 = 1 << 31;
 
 #[derive(Default)]
 struct Queues {
@@ -19,6 +20,7 @@ struct Queues {
 
 #[derive(Default)]
 pub struct Console {
+    pub media: crate::media::Media,
     queues: Mutex<Queues>,
     input_ready: Condvar,
     output_ready: Condvar,
@@ -49,8 +51,21 @@ impl Console {
         }
     }
 
+    pub fn interrupt(&self, bits: u32) {
+        let _queues = self.queues.lock().unwrap();
+        self.raise_irq(bits);
+    }
+
+    pub fn wake(&self) {
+        self.interrupt(WAKE_HOST);
+    }
+
     fn raise_console_irq(&self) {
-        self.interrupts.fetch_or(IRQ_CONSOLE, Ordering::AcqRel);
+        self.raise_irq(IRQ_CONSOLE);
+    }
+
+    fn raise_irq(&self, bits: u32) {
+        self.interrupts.fetch_or(bits, Ordering::AcqRel);
         self.input_ready.notify_one();
     }
 
@@ -64,7 +79,7 @@ impl Console {
         if self.interrupts.load(Ordering::Acquire) == 0 {
             return 0;
         }
-        self.interrupts.swap(0, Ordering::AcqRel)
+        self.interrupts.swap(0, Ordering::AcqRel) & !WAKE_HOST
     }
 
     pub fn stop(&self) {
@@ -118,6 +133,7 @@ impl Console {
     pub fn finish(&self) {
         self.queues.lock().unwrap().finished = true;
         self.output_ready.notify_all();
+        self.media.finish();
     }
 }
 

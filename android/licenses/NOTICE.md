@@ -14,6 +14,15 @@ under GPL-2.0-or-later in the Android directory of the source repository.
   Copyright the Termux contributors and the Android Terminal Emulator
   contributors. GPL-3.0-only and Apache-2.0. The Apache 2.0 text is also
   reproduced in the Wasmtime license file.
+- [rquickjs 0.14.0](https://github.com/DelSkayn/rquickjs) and
+  [QuickJS-NG](https://github.com/quickjs-ng/quickjs). MIT. Both license texts
+  are included in this directory.
+- [Web Streams Polyfill 4.2.0](https://github.com/MattiasBuelens/web-streams-polyfill/tree/v4.2.0).
+  MIT. The build includes its license from the pinned npm archive.
+- [Tokio](https://github.com/tokio-rs/tokio) and
+  [cap-std](https://github.com/bytecodealliance/cap-std). Tokio uses the MIT
+  license. cap-std is used under Apache-2.0 with the LLVM exception, reproduced
+  in the Wasmtime license file.
 - [Unkernel guest bundle and Alpine image](https://github.com/pithings/unkernel/releases/tag/v0.2.0-261127-3b71fa5).
   The [corresponding build source](https://github.com/pithings/unkernel/tree/v0.2.0-261127-3b71fa5)
   includes the Linux patches, the guest image recipes and the guest notices.
