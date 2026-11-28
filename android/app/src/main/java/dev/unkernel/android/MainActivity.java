@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The Unkernel contributors
+package dev.unkernel.android;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.TextView;
+
+public final class MainActivity extends Activity {
+    private static final int SURFACE = Color.rgb(22, 29, 27);
+    private static final int STROKE = Color.rgb(58, 73, 65);
+    private static final int TEXT = Color.rgb(236, 242, 238);
+    private static final int SECONDARY = Color.rgb(172, 192, 181);
+    private static final int ACCENT = Color.rgb(162, 235, 181);
+
+    private VmSession session;
+    private TerminalSurface terminal;
+    private TextView status;
+    private Button power;
+    private Button control;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        VmSession retained = (VmSession) getLastNonConfigurationInstance();
+        session = retained != null ? retained : new VmSession(this);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(SURFACE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                var padding = windowInsets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(padding.left, padding.top, padding.right, padding.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(16), dp(7), dp(8), dp(7));
+
+        LinearLayout identity = new LinearLayout(this);
+        identity.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Unkernel");
+        title.setTextSize(21);
+        title.setTextColor(TEXT);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        identity.addView(title);
+        status = new TextView(this);
+        status.setTextSize(12);
+        status.setTextColor(SECONDARY);
+        identity.addView(status);
+        toolbar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+
+        power = button("Stop");
+        power.setMinWidth(dp(66));
+        power.setOnClickListener(view -> {
+            if (session.active()) session.stop(); else session.start();
+        });
+        toolbar.addView(power);
+        Button menu = button("⋮");
+        menu.setContentDescription("Terminal menu");
+        menu.setOnClickListener(this::showMenu);
+        toolbar.addView(menu);
+        root.addView(toolbar);
+
+        terminal = new TerminalSurface(this, session, this::update);
+        terminal.setPadding(dp(8), dp(6), dp(6), dp(4));
+        root.addView(terminal, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout keys = new LinearLayout(this);
+        keys.setGravity(Gravity.CENTER_VERTICAL);
+        keys.setPadding(dp(3), dp(2), dp(3), dp(2));
+        control = button("Ctrl");
+        control.setOnClickListener(view -> terminal.toggleControl());
+        addKey(keys, control);
+        key(keys, "Esc", "Escape", KeyEvent.KEYCODE_ESCAPE);
+        key(keys, "Tab", "Tab", KeyEvent.KEYCODE_TAB);
+        key(keys, "←", "Left arrow", KeyEvent.KEYCODE_DPAD_LEFT);
+        key(keys, "↓", "Down arrow", KeyEvent.KEYCODE_DPAD_DOWN);
+        key(keys, "↑", "Up arrow", KeyEvent.KEYCODE_DPAD_UP);
+        key(keys, "→", "Right arrow", KeyEvent.KEYCODE_DPAD_RIGHT);
+        root.addView(keys);
+        setContentView(root);
+        terminal.requestFocus();
+
+        session.setListener(this::update);
+        if (retained == null) session.start();
+        update();
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return session;
+    }
+
+    @Override protected void onDestroy() {
+        session.setListener(null);
+        if (isFinishing()) session.stop();
+        super.onDestroy();
+    }
+
+    private void update() {
+        status.setText(session.status());
+        status.setTextColor(session.active() && !session.stopping() ? ACCENT : SECONDARY);
+        power.setText(session.active() ? "Stop" : "Start");
+        power.setEnabled(!session.stopping());
+        control.setSelected(terminal.control());
+        terminal.update();
+    }
+
+    private void showMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add("Show keyboard").setOnMenuItemClickListener(item -> {
+            terminal.showKeyboard();
+            return true;
+        });
+        popup.getMenu().add("Copy screen").setOnMenuItemClickListener(item -> {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("Unkernel", terminal.screenText()));
+            return true;
+        });
+        popup.getMenu().add("Paste").setOnMenuItemClickListener(item -> {
+            ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip != null && clip.getItemCount() != 0) {
+                session.terminal().paste(clip.getItemAt(0).coerceToText(this).toString());
+            }
+            return true;
+        });
+        popup.show();
+    }
+
+    private Button button(String label) {
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setText(label);
+        button.setTextColor(ACCENT);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setMinWidth(dp(42));
+        button.setMinimumWidth(0);
+        button.setPadding(dp(4), 0, dp(4), 0);
+        button.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(48)));
+        return button;
+    }
+
+    private void key(LinearLayout bar, String label, String name, int code) {
+        Button button = button(label);
+        button.setContentDescription(name);
+        button.setOnClickListener(view -> terminal.sendKey(code));
+        addKey(bar, button);
+    }
+
+    private void addKey(LinearLayout bar, Button button) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1);
+        params.setMargins(dp(2), 0, dp(2), 0);
+        GradientDrawable tile = new GradientDrawable();
+        tile.setCornerRadius(dp(6));
+        tile.setColor(new ColorStateList(new int[][] {{android.R.attr.state_selected}, {}},
+                new int[] {Color.rgb(42, 71, 54), SURFACE}));
+        tile.setStroke(dp(1), STROKE);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(Color.rgb(58, 89, 68)), tile, null));
+        bar.addView(button, params);
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

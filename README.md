@@ -7,6 +7,7 @@
   <a href="#-performance">Performance</a> ·
   <a href="#-a-real-kernel">Features</a> ·
   <a href="#-run-it-from-the-terminal">CLI</a> ·
+  <a href="android/">Android</a> ·
   <a href="#-how-it-works">How it works</a> ·
   <a href="#-benchmarks">Benchmarks</a> ·
   <a href="#-use-it-from-javascript">JavaScript SDK</a>

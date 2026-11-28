@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Unkernel contributors
+[package]
+name = "unkernel-android"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-2.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+getrandom = "0.3"
+wasmparser = { version = "0.254", default-features = false, features = ["std"] }
+wasmtime = { version = "=48.0.10", default-features = false, features = ["cache", "cranelift", "parallel-compilation", "runtime", "std"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+strip = "debuginfo"

@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Copyright (C) 2026 The Unkernel contributors -->
+
+# Unkernel for Android
+
+The Android host is distributed under GPL-3.0. Its original code is available
+under GPL-2.0-or-later in the Android directory of the source repository.
+
+- [Android host source and build instructions](https://github.com/MatiasHiltunen/unkernel/tree/android-wasmtime/android).
+- [Wasmtime and Cranelift 48.0.10](https://github.com/bytecodealliance/wasmtime/tree/v48.0.10).
+  Copyright the Wasmtime contributors. Apache-2.0 with the LLVM exception.
+  The Rust dependency versions are in `android/runtime/Cargo.lock`.
+- [Termux terminal emulator and renderer v0.118.3](https://github.com/termux/termux-app/tree/v0.118.3).
+  Copyright the Termux contributors and the Android Terminal Emulator
+  contributors. GPL-3.0-only and Apache-2.0. The Apache 2.0 text is also
+  reproduced in the Wasmtime license file.
+- [Unkernel guest bundle and Alpine image](https://github.com/pithings/unkernel/releases/tag/v0.2.0-261127-3b71fa5).
+  The [corresponding build source](https://github.com/pithings/unkernel/tree/v0.2.0-261127-3b71fa5)
+  includes the Linux patches, the guest image recipes and the guest notices.
+  The GPL-2.0-only Linux kernel and BusyBox are bundled as guest assets.

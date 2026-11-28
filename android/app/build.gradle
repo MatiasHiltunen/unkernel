@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The Unkernel contributors
+
+plugins {
+    id 'com.android.application' version '8.11.1'
+}
+
+def targets = ['arm64-v8a': 'aarch64-linux-android', 'x86_64': 'x86_64-linux-android']
+def abis = providers.gradleProperty('androidAbis').getOrElse('arm64-v8a,x86_64')
+        .split(',').collect { it.trim() }.unique()
+if (!targets.keySet().containsAll(abis)) {
+    throw new GradleException("Supported Android ABIs are ${targets.keySet()}")
+}
+def minAndroidApi = 26
+def generatedAssets = layout.buildDirectory.dir('generated/boot-assets')
+def licenses = layout.buildDirectory.dir('generated/notices')
+def nativeLibs = layout.buildDirectory.dir('generated/rust-libs')
+def runtime = rootProject.file('runtime')
+def assetScript = rootProject.file('prepare-assets.py')
+def customKernel = providers.gradleProperty('kernelWasm')
+def customAlpine = providers.gradleProperty('alpineImage')
+
+android {
+    namespace 'dev.unkernel.android'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'dev.unkernel.android'
+        minSdk minAndroidApi
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        ndk.abiFilters.addAll(abis)
+    }
+
+    sourceSets.main {
+        assets.srcDir(generatedAssets)
+        assets.srcDir(licenses)
+        jniLibs.srcDir(nativeLibs)
+    }
+
+    // The console embeds the Java emulator and renderer. Their local PTY
+    // library is unnecessary because the stream comes from Wasmtime.
+    packaging.jniLibs.excludes += ['**/libtermux.so']
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.github.termux.termux-app:terminal-view:v0.118.3'
+}
+
+def prepareGuest = tasks.register('prepareGuest', Exec) {
+    inputs.file(assetScript)
+    inputs.property('wasmOpt', providers.environmentVariable('WASM_OPT').orElse('bundled'))
+    if (customKernel.isPresent()) inputs.file(rootProject.file(customKernel.get()))
+    if (customAlpine.isPresent()) inputs.file(rootProject.file(customAlpine.get()))
+    outputs.dir(generatedAssets)
+    def argsList = ['python3', assetScript, generatedAssets.get().asFile,
+                    '--cache', rootProject.layout.buildDirectory.dir('downloads').get().asFile]
+    if (customKernel.isPresent()) argsList += ['--kernel', rootProject.file(customKernel.get())]
+    if (customAlpine.isPresent()) argsList += ['--alpine', rootProject.file(customAlpine.get())]
+    commandLine(argsList)
+}
+
+def rustBuilds = abis.collectEntries { abi ->
+    def target = targets[abi]
+    def envTarget = target.replace('-', '_')
+    def library = new File(runtime, "target/${target}/release/libunkernel_android.so")
+    def task = tasks.register("compileRust-${abi}", Exec) {
+        inputs.files(fileTree(runtime) { include 'src/**', 'Cargo.toml', 'Cargo.lock' })
+        inputs.property('ndkVersion', android.ndkVersion)
+        outputs.file(library)
+        workingDir(runtime)
+        commandLine('cargo', 'build', '--locked', '--release', '--target', target, '--lib')
+        environment('CARGO_TARGET_DIR', new File(runtime, 'target'))
+        doFirst {
+            def ndk = androidComponents.sdkComponents.ndkDirectory.get().asFile
+            def prebuilt = new File(ndk, 'toolchains/llvm/prebuilt').listFiles().find { it.isDirectory() }
+            def bin = new File(prebuilt, 'bin')
+            def clang = new File(bin, "${target}${minAndroidApi}-clang")
+            environment("CARGO_TARGET_${envTarget.toUpperCase(Locale.ROOT)}_LINKER", clang)
+            environment("CC_${envTarget}", clang)
+            environment("AR_${envTarget}", new File(bin, 'llvm-ar'))
+        }
+    }
+    [(abi): [task: task, library: library]]
+}
+
+def packageRust = tasks.register('packageRust', Sync) {
+    rustBuilds.each { abi, build ->
+        dependsOn(build.task)
+        from(build.library) { into abi }
+    }
+    into(nativeLibs)
+}
+def packageNotices = tasks.register('packageNotices', Sync) {
+    into(licenses)
+    into('licenses') {
+        from(rootProject.file('licenses'))
+        from(rootProject.file('../LICENSE')) { rename { 'GPL-2.0.txt' } }
+        from(rootProject.file('../THIRD-PARTY.md')) { rename { 'Guest.md' } }
+    }
+}
+
+tasks.named('preBuild') { dependsOn(prepareGuest, packageRust, packageNotices) }

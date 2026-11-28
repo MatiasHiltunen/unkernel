@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 The Unkernel contributors
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use unkernel_android::{Console, run};
+
+#[test]
+#[ignore = "uses the prepared Android kernel and distro assets"]
+fn boots_alpine_and_retains_the_data_disk() {
+    let assets = PathBuf::from(
+        env::var_os("UNKERNEL_ANDROID_ASSETS")
+            .expect("set UNKERNEL_ANDROID_ASSETS to the prepared asset directory"),
+    );
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let temporary =
+        env::temp_dir().join(format!("unkernel-android-{}-{unique}", std::process::id()));
+    fs::create_dir(&temporary).unwrap();
+    let _cleanup = RemoveDir(temporary.clone());
+
+    let first = boot(
+        &assets,
+        &temporary,
+        "uname -m; cat /etc/alpine-release; stty size; seq 100 | tail -n 1; \
+         printf '%s-%s\\n' disk retained > /home/user/android-test; sync; poweroff",
+    );
+    for expected in ["aarch64", "3.24.4", "30 100", "100"] {
+        assert!(
+            first.contains(&format!("\r\n{expected}\r\n")),
+            "missing {expected}\n{first}"
+        );
+    }
+
+    let second = boot(&assets, &temporary, "cat /home/user/android-test; poweroff");
+    assert!(second.contains("\r\ndisk-retained\r\n"), "{second}");
+}
+
+fn boot(assets: &Path, temporary: &Path, command: &str) -> String {
+    let console = Arc::new(Console::default());
+    console.resize(100, 30);
+    let vm_console = Arc::clone(&console);
+    let kernel = assets.join("kernel.wasm");
+    let alpine = assets.join("alpine.erofs");
+    let data = temporary.join("kwdata.ext4");
+    let cache = temporary.join("cache");
+    let vm = thread::spawn(move || run(&kernel, &alpine, &data, Some(&cache), vm_console));
+    let output = Arc::clone(&console);
+    let (tx, rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut bytes = [0; 16384];
+        loop {
+            let n = output.read_output(&mut bytes);
+            if n == 0 || tx.send(bytes[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut bytes = Vec::new();
+    let mut sent = false;
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(chunk) => {
+                bytes.extend_from_slice(&chunk);
+                if !sent && String::from_utf8_lossy(&bytes).contains('⇒') {
+                    let input = format!("{command}\r");
+                    assert_eq!(console.send(input.as_bytes()), input.len());
+                    sent = true;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                console.stop();
+                panic!(
+                    "guest did not finish in time\n{}",
+                    String::from_utf8_lossy(&bytes)
+                );
+            }
+        }
+    }
+    reader.join().unwrap();
+    let output = String::from_utf8_lossy(&bytes).into_owned();
+    assert_eq!(vm.join().unwrap().unwrap(), 0, "{output}");
+    assert!(sent && output.contains("Welcome to Alpine"), "{output}");
+    output
+}
+
+struct RemoveDir(PathBuf);
+
+impl Drop for RemoveDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
