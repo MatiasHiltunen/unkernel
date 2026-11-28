@@ -30,12 +30,28 @@ jobs:
         with:
           node-version: 24
 
+      - &android-tools
+        name: Install Android command-line tools
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export ANDROID_HOME="$RUNNER_TEMP/unkernel-android-sdk"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsSL --retry 2 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            -o "$work/sdk.zip"
+          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  $work/sdk.zip" | sha256sum -c
+          unzip -q "$work/sdk.zip" -d "$work"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          mv "$work/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses < <(yes) >/dev/null
+          printf 'JAVA_HOME=%s\nANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' \
+            "$JAVA_HOME" "$ANDROID_HOME" "$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
       - name: Install Android and Rust targets
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
-          export JAVA_HOME="$JAVA_HOME_17_X64"
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
-          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
 
       - name: Build both ABIs and check disk transfers
@@ -59,6 +75,8 @@ jobs:
     timeout-minutes: 10
     environment: android-release
     steps:
+      - *android-tools
+
       - name: Install signing tools
         run: sdkmanager "build-tools;35.0.0"
 
