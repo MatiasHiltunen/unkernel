@@ -24,8 +24,8 @@
 # SMP kernel when that kernel was built from the same tree as the UP one
 # (the kernels' banners, kernel/tools/bundle.mjs --smp), and otherwise
 # leaves it out with a warning (run `smp` after `kernel`).
-# `android` builds a UP kernel with cgroup device BPF in vendor/build/kernel-android
-# and packages it as vendor/build/bundle/unkernel-android.wasm for the APK.
+# `android` builds the UP kernel with cgroup device BPF and IPv4 bridging,
+# and bundles it with the Android initramfs as vendor/build/bundle/unkernel-android.wasm.
 #
 # `stats` builds a profiling variant next to the normal outputs, which it
 # leaves alone: kwemu with -Dkwemu-stats (exit counters, the kw_debug_stats
@@ -355,6 +355,10 @@ build_kernel() {
 		"${make_cmd[@]}" "${frags[@]}"
 		check_config "$out" "${frags[@]}" || exit 1
 	fi
+	if [ "$variant" = android ] && ! grep -qx 'CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y' "$out/.config"; then
+		echo "android: refresh the patched Linux tree to build Docker bridge support" >&2
+		return 1
+	fi
 	"${make_cmd[@]}" -j"$jobs" vmlinux
 	echo "kernel ($variant): $out/vmlinux"
 	lower_kernel "$out"
@@ -545,9 +549,10 @@ binaryen) fetch_binaryen ;;
 kernel) build_kernel up; refresh_bundle ;;
 android)
 	kout="${KOUT:-$build/kernel-android}"
+	base_out="$(realpath -m "${KW_BASE_OUT:-$build/initramfs-android}")"
 	build_kernel android
 	build_datadisk
-	KW_RELEASE=1 "$root/guest/build.sh" base
+	KW_BASE_OUT="$base_out" KW_ANDROID=1 KW_RELEASE=1 "$root/guest/build.sh" base
 	bundle_base unkernel-android.wasm
 	;;
 smp) build_kernel smp; refresh_bundle ;;

@@ -131,6 +131,9 @@ rm -rf "$obj"
 ln -s /kw/layer/usr/bin/kwbox "$stage/usr/bin/kwbox"   # for the base shell
 ln -s ../../bin/kwbox "$layer/usr/lib/kw/kwwasi"
 install_tree "$src/rootfs" "$layer"
+if [ "${KW_ANDROID:-0}" = 1 ]; then
+	install_tree "$root/android/guest" "$layer"
+fi
 # Guest Vulkan's ICD (vk/icd/build.sh, .agents/vk.md): the Vulkan loader's
 # driver for the SDK's `vk` option, in the layer for the reason vtest-bridge
 # is (its link protocol belongs to the SDK). Its manifest is in the

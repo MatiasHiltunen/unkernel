@@ -1,0 +1,51 @@
+#!/run/kw-lower/bin/busybox sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Unkernel contributors
+
+cli=/usr/bin/docker
+socket=/var/run/docker.sock
+start=/usr/lib/kw/android/start-docker
+
+if [ ! -x "$cli" ]; then
+	echo "docker: install the Alpine package with sudo apk add docker" >&2
+	exit 127
+fi
+
+# Let the CLI handle explicit endpoints, client-only commands and contexts.
+case "${1:-}" in
+	''|help|completion|context|login|logout|--help|-h|--version|-v) exec "$cli" "$@" ;;
+esac
+for arg do
+	case "$arg" in
+		--host|--host=*|-H*|--context|--context=*|-c*|--config|--config=*) exec "$cli" "$@" ;;
+		-*) ;;
+		*) break ;;
+	esac
+done
+if [ -n "${DOCKER_HOST:-}" ] || { [ -n "${DOCKER_CONTEXT:-}" ] && [ "$DOCKER_CONTEXT" != default ]; }; then
+	exec "$cli" "$@"
+fi
+config="${DOCKER_CONFIG:-$HOME/.docker}"
+if [ -f "$config/config.json" ] && [ "$("$cli" context show 2>/dev/null)" != default ]; then
+	exec "$cli" "$@"
+fi
+if [ ! -x /usr/bin/dockerd ]; then
+	[ ! -S "$socket" ] || exec "$cli" "$@"
+	echo "docker: install Docker Engine in Alpine with sudo apk add docker" >&2
+	exit 127
+fi
+
+if [ -w "$socket" ] && awk '$4 == "00010000" && $8 ~ /^\/(var\/)?run\/docker[.]sock$/ { ready = 1 } END { exit !ready }' /proc/net/unix; then
+	exec "$cli" "$@"
+fi
+if [ "$(id -u)" = 0 ]; then
+	"$start" || exit $?
+else
+	account="$(id -un)"
+	sudo -n -- "$start" "$account" || exit $?
+	# Refresh supplementary groups for this command after first use.
+	if [ ! -w "$socket" ]; then
+		exec sudo -n -u "$account" -- env DOCKER_CONFIG="$config" "$cli" "$@"
+	fi
+fi
+exec "$cli" "$@"

@@ -1,0 +1,39 @@
+From 9b4c2c3d6dbbb56698324f76da2950376cd096c6 Mon Sep 17 00:00:00 2001
+From: The Unkernel contributors <unkernel@localhost>
+Date: Sat, 28 Nov 2026 19:59:35 +0200
+Subject: [PATCH] wasm: Enable Docker bridge networking on Android
+
+Build the bridge, nftables and xtables NAT support for Alpine's default iptables backend into the Android kernel profile.
+---
+ arch/wasm/configs/kw_android.config | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/arch/wasm/configs/kw_android.config b/arch/wasm/configs/kw_android.config
+index 105588b40..8cf23cf64 100644
+--- a/arch/wasm/configs/kw_android.config
++++ b/arch/wasm/configs/kw_android.config
+@@ -5,3 +5,24 @@
+ CONFIG_BPF_SYSCALL=y
+ CONFIG_CGROUP_BPF=y
+ CONFIG_BPF_UNPRIV_DEFAULT_OFF=y
++
++# Docker's IPv4 bridge, connection tracking, and nft-based iptables.
++CONFIG_BRIDGE=y
++CONFIG_BRIDGE_NETFILTER=y
++CONFIG_NETFILTER=y
++CONFIG_NETFILTER_ADVANCED=y
++CONFIG_NF_CONNTRACK=y
++CONFIG_NF_TABLES=y
++CONFIG_NF_TABLES_IPV4=y
++CONFIG_NFT_CT=y
++CONFIG_NFT_NAT=y
++CONFIG_NFT_MASQ=y
++CONFIG_NFT_FIB_IPV4=y
++CONFIG_NETFILTER_XTABLES=y
++CONFIG_NFT_COMPAT=y
++CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
++CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y
++CONFIG_NETFILTER_XT_MATCH_COMMENT=y
++CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y
++CONFIG_NETFILTER_XT_NAT=y
++CONFIG_NF_CT_NETLINK=y
