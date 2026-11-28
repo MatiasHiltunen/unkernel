@@ -5,17 +5,19 @@
 
 The app boots Alpine Linux on Android 8.0 or later. It ships the kernel and
 read-only Alpine image in the APK, so boot works offline. It runs the
-single-CPU kernel with 128 MiB to 2 GiB of guest RAM.
+single-CPU kernel with 128 MiB to 4 GiB of guest RAM.
 
 ## Use the guest
 
 - **Terminal.** Tap the terminal to open the keyboard. The key bar provides
   Ctrl, Esc, Tab and the arrows. Run `poweroff` for a clean shutdown. The
   toolbar's **Stop** button stops the VM immediately.
-- **Guest memory.** The toolbar shows the current allocation. By default the
-  app picks a size based on Android's available RAM at boot. To choose a size,
-  open **Guest memory** from the toolbar menu, run `poweroff`, and tap
-  **Start**. Changing the allocation keeps the guest's disk.
+- **Guest memory.** The toolbar shows the current allocation. Automatic uses
+  Android's available RAM at boot and leaves room for Android and Wasmtime.
+  To choose a size, open **Guest memory** from the toolbar menu, run `poweroff`,
+  and tap **Start**. Changing the allocation keeps the guest's disk. Prefer Automatic
+  when sharing RAM with other apps, since Android can terminate the guest app
+  under memory pressure.
 - **Network.** Alpine configures `eth0` using DHCP. Outbound IPv4 TCP and UDP
   use Android's network connection, and name lookups use Android's DNS
   resolver. For example, run `sudo apk update` to check the Alpine repositories.
@@ -138,5 +140,8 @@ DHCP, DNS, TCP, UDP, shared files, framebuffer output, pointer input and
 PCM playback. The `services` test uses local host sockets.
 
 ## Roadmap
+
+[Runtime performance](PERFORMANCE.md) covers measurements, memory64,
+and filesystem and snapshot proposals.
 
 See the [Android roadmap](ROADMAP.md) for planned improvements and release checks.

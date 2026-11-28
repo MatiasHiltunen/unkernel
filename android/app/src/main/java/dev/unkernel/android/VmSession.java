@@ -26,7 +26,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 
 final class VmSession extends TerminalOutput {
-    static final int[] MEMORY_CHOICES = {0, 128, 256, 512, 768, 1024, 1536, 2048};
+    static final int[] MEMORY_CHOICES = {0, 128, 256, 512, 768, 1024, 1536, 2048, 2560, 3072, 3584, 4096};
     private static final String MEMORY_KEY = "guest_ram_mib";
     private static final long MIB = 1024L * 1024L;
 
@@ -83,8 +83,10 @@ final class VmSession extends TerminalOutput {
         if (manager == null) return 128;
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         manager.getMemoryInfo(memory);
+        if (memory.lowMemory) return 128;
         // Leave room for Android, Wasmtime and device bridges outside guest RAM.
-        long budget = Math.min(memory.totalMem / 3, memory.availMem - memory.threshold - 192 * MIB);
+        long reserve = Math.max(384 * MIB, memory.totalMem / 8);
+        long budget = Math.min(memory.totalMem / 2, memory.availMem - memory.threshold - reserve);
         if (manager.isLowRamDevice()) budget = Math.min(budget, 512 * MIB);
         for (int index = MEMORY_CHOICES.length - 1; index > 1; index--) {
             int size = MEMORY_CHOICES[index];

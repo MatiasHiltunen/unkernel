@@ -31,6 +31,9 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
         &temporary,
         128,
         "uname -m; cat /etc/alpine-release; stty size; seq 100 | tail -n 1; \
+         dd if=/dev/zero of=/home/user/io-check bs=1M count=8 2>/dev/null && sync && \
+         sudo sh -c 'echo 3 >/proc/sys/vm/drop_caches' && sha256sum /home/user/io-check; \
+         rm /home/user/io-check; \
          printf '%s-%s\\n' disk retained > /home/user/android-test; sync; poweroff",
     );
     for expected in ["aarch64", "3.24.4", "30 100", "100"] {
@@ -39,11 +42,17 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
             "missing {expected}\n{first}"
         );
     }
+    assert!(
+        first.contains(
+            "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74  /home/user/io-check"
+        ),
+        "{first}"
+    );
 
     let second = boot(
         &assets,
         &temporary,
-        768,
+        4096,
         "awk '/^MemTotal:/{print \"ram-kib\",$2}' /proc/meminfo; cat /home/user/android-test; poweroff",
     );
     let guest_kib = second.lines().find_map(|line| {
@@ -51,7 +60,7 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
             .and_then(|value| value.parse::<u32>().ok())
     });
     assert!(
-        guest_kib.is_some_and(|size| (700 * 1024..=768 * 1024).contains(&size)),
+        guest_kib.is_some_and(|size| (3900 * 1024..=4096 * 1024).contains(&size)),
         "{second}"
     );
     assert!(second.contains("\r\ndisk-retained\r\n"), "{second}");

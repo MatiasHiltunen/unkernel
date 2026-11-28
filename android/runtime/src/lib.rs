@@ -51,6 +51,7 @@ impl fmt::Display for Exit {
 impl std::error::Error for Exit {}
 
 pub const STOPPED: i32 = 130;
+const MAX_MEMORY_MIB: u32 = 4096;
 
 pub struct BootOptions<'a> {
     pub memory_mib: u32,
@@ -285,8 +286,8 @@ fn boot(
 ) -> Result<i32> {
     let memory_mib = options.memory_mib;
     ensure!(
-        (128..=2048).contains(&memory_mib),
-        "guest RAM must be 128 to 2048 MiB"
+        (128..=MAX_MEMORY_MIB).contains(&memory_mib),
+        "guest RAM must be 128 to {MAX_MEMORY_MIB} MiB for a memory32 kernel"
     );
     // Linux sizes its RAM at boot from the fixed number of 64 KiB pages.
     let pages = memory_mib * 16;
