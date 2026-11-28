@@ -28,6 +28,10 @@ single-CPU kernel with 128 MiB to 2 GiB of guest RAM.
   keyboard sends evdev events while the display is focused. Guest ALSA and
   OSS playback use Android audio output.
 
+For Rustup, boot Alpine with at least 768 MiB of guest RAM. In Alpine, run
+`sudo apk add build-base` before using the toolchain. This installs the
+`libgcc` runtime and the system linker that Cargo uses for native builds.
+
 Use TCP or UDP to check hosts beyond the guest's virtual gateway. IPv6 and
 inbound port forwarding remain unavailable. Display apps use a software
 framebuffer. GPU acceleration and VM snapshots are still unavailable.
