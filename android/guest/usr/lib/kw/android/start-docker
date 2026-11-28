@@ -11,16 +11,61 @@ log="$state/dockerd.log"
 umask 077
 mkdir -p "$state"
 exec 9>"$state/start.lock"
-/run/kw-lower/bin/timeout 90 /run/kw-lower/bin/flock 9 || {
+/run/kw-lower/bin/timeout 240 /run/kw-lower/bin/flock 9 || {
 	echo 'docker: the daemon is still starting' >&2
 	exit 1
 }
 
 listening() {
-	[ -S "$socket" ] && awk '$4 == "00010000" && $8 ~ /^\/(var\/)?run\/docker[.]sock$/ { ready = 1 } END { exit !ready }' /proc/net/unix
+	[ -S "$1" ] && awk -v path="${1#/var}" '
+		$4 == "00010000" && ($8 == path || $8 == "/var" path) { ready = 1 }
+		END { exit !ready }
+	' /proc/net/unix
 }
 
-if ! listening; then
+wait_for_socket() {
+	for _ in $(seq 180); do
+		listening "$1" && return 0
+		kill -0 "$2" 2>/dev/null || return 1
+		sleep 0.5
+	done
+	return 1
+}
+
+start_containerd() {
+	local runtime=/var/run/docker/containerd pid
+	containerd_socket="$runtime/containerd.sock"
+	if listening /run/containerd/containerd.sock; then
+		containerd_socket=/run/containerd/containerd.sock
+		return
+	fi
+	listening "$containerd_socket" && return
+	mkdir -p "$runtime"
+	# Match Docker's managed store so it sees images from earlier boots.
+	cat >"$runtime/containerd.toml" <<EOF
+version = 2
+root = '$1/containerd/daemon'
+state = '$runtime/daemon'
+disabled_plugins = ['io.containerd.grpc.v1.cri', 'io.containerd.cri.v1.images', 'io.containerd.cri.v1.runtime', 'io.containerd.podsandbox.controller.v1.podsandbox']
+
+[grpc]
+address = '$containerd_socket'
+max_recv_message_size = 16777216
+max_send_message_size = 16777216
+EOF
+	echo 'docker: starting the guest containerd' >&2
+	setsid /usr/bin/containerd --config "$runtime/containerd.toml" \
+		</dev/null >"$state/containerd.log" 2>&1 9>&- &
+	pid=$!
+	if ! wait_for_socket "$containerd_socket" "$pid"; then
+		kill -TERM "$pid" 2>/dev/null || true
+		echo "docker: containerd did not become ready ($state/containerd.log)" >&2
+		tail -n 8 "$state/containerd.log" >&2
+		exit 1
+	fi
+}
+
+if ! listening "$socket"; then
 	set --
 	if [ ! -e /etc/docker/daemon.json ]; then
 		data="$state/data"
@@ -28,17 +73,16 @@ if ! listening; then
 			data=/data/distros/alpine/docker
 		fi
 		set -- --data-root "$data" --ip6tables=false --default-cgroupns-mode=host
+		if [ -x /usr/bin/containerd ]; then
+			start_containerd "$data"
+			set -- "$@" --containerd "$containerd_socket"
+		fi
 	fi
 	echo 'docker: starting the guest daemon' >&2
 	setsid /usr/bin/dockerd "$@" </dev/null >"$log" 2>&1 9>&- &
-	pid=$!
-	for _ in $(seq 60); do
-		listening && break
-		kill -0 "$pid" 2>/dev/null || break
-		sleep 0.5
-	done
+	wait_for_socket "$socket" "$!" || true
 fi
-if ! listening || ! timeout -k 1 30 env -i "PATH=$PATH" HOME=/root /usr/bin/docker \
+if ! listening "$socket" || ! timeout -k 1 90 env -i "PATH=$PATH" HOME=/root /usr/bin/docker \
 	--host "unix://$socket" version --format '{{.Server.APIVersion}}' >/dev/null 2>&1; then
 	echo "docker: the daemon did not become ready ($log)" >&2
 	[ ! -r "$log" ] || tail -n 8 "$log" >&2
