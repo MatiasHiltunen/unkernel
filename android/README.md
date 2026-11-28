@@ -119,8 +119,7 @@ The [Android APK workflow](../.github/workflows/android.yml) builds both ABIs
 and runs the backup tests. For a maintainer-signed artifact, configure the
 `android-release` GitHub Actions environment with the three signing secrets
 above and `UNKERNEL_ANDROID_KEYSTORE_BASE64` containing the encoded
-keystore. Enable **sign** when manually running the workflow. GitHub makes
-manual runs available once the workflow is on the default branch. The signing
+keystore. Run **Android APK** from `main` with **sign** enabled. The signing
 job receives the built APK and publishes an artifact for review.
 
 ## Check the guest boot on a Linux or macOS host

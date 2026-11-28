@@ -23,13 +23,11 @@
 # Vulkan option).
 #
 # Runs:
-#   - by hand from main (Actions > Release > Run workflow): a release with
+#   - by hand from main (Actions > Upstream kernel and SDK > Run workflow): a release with
 #     a generated version <package.json version>-<YYMMDD>-<commit>, e.g.
 #     0.2.0-261120-7e36b21 (the commit's UTC date and short hash). After the
-#     build passes it tags the commit v<version>. Unchecking "release" makes
-#     it a smoke run (same build and version, no tag or release).
-#   - on a pushed tag v<version> that points at a commit on main: a release
-#     of that version
+#     build passes it tags the commit v<version>. The default is a smoke
+#     run (same build and version, no tag or release).
 # Any other ref is refused before anything is built or any cache is touched.
 # The version is stamped into package.json before the package is built and
 # packed. A tag the workflow creates (with GITHUB_TOKEN) does not start it
@@ -48,17 +46,15 @@
 #               anyway); key: env.sh, build.sh and the guest's pins
 #               (guest/**/pins.sh)
 #   zig, pnpm   by their setup actions
-name: Release
+name: Upstream kernel and SDK
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       release:
         description: Tag this commit v<version>-<YYMMDD>-<commit> and publish a GitHub release (unchecked = smoke run)
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -94,7 +90,7 @@ jobs:
             # One prerelease identifier (hyphens do not split it), so a commit
             # like 0123456 is fine, and same-base versions sort by date.
             version="$base-$date-${GITHUB_SHA::7}"
-            release="${RELEASE_INPUT:-true}"
+            release="${RELEASE_INPUT:-false}"
             if [ "$release" = true ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
               echo "::error::tag v$version exists already: this commit has been released"
               exit 1
@@ -108,7 +104,7 @@ jobs:
             *) echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main (compare: $status)"; exit 1 ;;
             esac
             version="${GITHUB_REF_NAME#v}"
-            release=true
+            release="${RELEASE_INPUT:-false}"
             ;;
           *) echo "::error::releases run only from main or a v* tag on main, not $GITHUB_REF"; exit 1 ;;
           esac
