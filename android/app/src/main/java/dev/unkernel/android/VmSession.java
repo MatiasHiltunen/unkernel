@@ -3,7 +3,6 @@
 package dev.unkernel.android;
 
 import android.content.Context;
-import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -74,11 +73,17 @@ final class VmSession extends TerminalOutput {
         int[] exit = {254};
         Thread worker = new Thread(null, () -> {
             try {
-                Path assets = bootAssets();
+                String abi = switch (System.getProperty("os.arch", "")) {
+                    case "aarch64" -> "arm64-v8a";
+                    case "x86_64" -> "x86_64";
+                    default -> throw new IOException("Unsupported native ABI");
+                };
+                String digest = assetId("aot/" + abi + ".sha256", 64);
+                Path assets = bootAssets(abi, digest);
                 Path data = context.getFilesDir().toPath().resolve("kwdata.ext4");
                 Path cache = context.getCacheDir().toPath().resolve("wasmtime");
                 Files.createDirectories(cache);
-                exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString());
+                exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString(), digest);
             } catch (IOException | RuntimeException error) {
                 String message = "\r\n[Unkernel] " + error.getMessage() + "\r\n";
                 ui.post(() -> append(message.getBytes(StandardCharsets.UTF_8)));
@@ -175,28 +180,36 @@ final class VmSession extends TerminalOutput {
         if (listener != null) listener.changed();
     }
 
-    private Path bootAssets() throws IOException {
-        AssetManager apk = context.getAssets();
-        String id;
+    private String assetId(String asset, int length) throws IOException {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                apk.open("asset-id"), StandardCharsets.US_ASCII))) {
-            id = reader.readLine();
+                context.getAssets().open(asset), StandardCharsets.US_ASCII))) {
+            String value = reader.readLine();
+            if (value == null || !value.matches("[0-9a-f]{" + length + "}")) {
+                throw new IOException("Invalid boot asset ID");
+            }
+            return value;
         }
-        if (id == null || !id.matches("[0-9a-f]{32}")) throw new IOException("Invalid boot asset ID");
+    }
+
+    private Path bootAssets(String abi, String digest) throws IOException {
+        String id = assetId("asset-id", 32) + "-" + digest.substring(0, 16);
         Path directory = context.getCacheDir().toPath().resolve("guest-" + id);
         Files.createDirectories(directory);
-        for (String name : new String[] {"kernel.wasm", "alpine.erofs"}) {
-            Path target = directory.resolve(name);
-            if (Files.isRegularFile(target)) continue;
-            Path temporary = Files.createTempFile(directory, name, ".part");
-            try (InputStream stream = apk.open(name)) {
-                Files.copy(stream, temporary, StandardCopyOption.REPLACE_EXISTING);
-                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
-        }
+        extract("boot.wasm", directory.resolve("boot.wasm"));
+        extract("alpine.erofs", directory.resolve("alpine.erofs"));
+        extract("aot/" + abi + ".cwasm", directory.resolve("kernel.cwasm"));
         return directory;
+    }
+
+    private void extract(String asset, Path target) throws IOException {
+        if (Files.isRegularFile(target)) return;
+        Path temporary = Files.createTempFile(target.getParent(), "asset", ".part");
+        try (InputStream stream = context.getAssets().open(asset)) {
+            Files.copy(stream, temporary, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     // Clipboard actions are initiated from the Android UI.

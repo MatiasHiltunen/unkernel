@@ -96,12 +96,14 @@ def section(kind, body):
     return bytes([kind]) + encode_uleb(len(body)) + body
 
 
-def add_stack_memory(wasm):
+def adapt_kernel(wasm):
     # The UP kernel imports env.memory at index 0. Its memory.size sets
     # Linux's RAM boundary, so give Asyncify a separate, host-only memory.
     if not wasm.startswith(b"\x00asm\x01\x00\x00\x00"):
         raise ValueError("Expected a core WebAssembly module")
     out = bytearray(wasm[:8])
+    metadata = bytearray(wasm[:8])
+    boot_sections = {b"unkernel.initrd", b"unkernel.cmdline", b"unkernel.datadisk"}
     offset = 8
     inserted_memory = False
     exported_memory = False
@@ -111,6 +113,12 @@ def add_stack_memory(wasm):
         end = start + size
         if end > len(wasm):
             raise ValueError("Truncated WebAssembly section")
+        if kind == 0:
+            name_len, name_start = uleb(wasm, start)
+            name = wasm[name_start:name_start + name_len]
+            if name in boot_sections:
+                metadata += wasm[offset:end]
+                boot_sections.remove(name)
         if kind == 5:
             raise ValueError("Expected the UP kernel with imported memory")
         if kind and kind >= 6 and not inserted_memory:
@@ -126,7 +134,9 @@ def add_stack_memory(wasm):
         offset = end
     if not exported_memory:
         raise ValueError("Kernel has no WebAssembly exports")
-    return out
+    if boot_sections:
+        raise ValueError(f"Missing kernel boot sections: {boot_sections!r}")
+    return out, metadata
 
 
 def main():
@@ -149,7 +159,9 @@ def main():
     with tempfile.TemporaryDirectory(dir=out) as temp:
         temp = Path(temp)
         source = temp / "with-stack-memory.wasm"
-        source.write_bytes(add_stack_memory(kernel.read_bytes()))
+        source_wasm, metadata = adapt_kernel(kernel.read_bytes())
+        source.write_bytes(source_wasm)
+        (temp / "boot.wasm").write_bytes(metadata)
         compiled = temp / "kernel.wasm"
         subprocess.run([
             binaryen(cache), str(source), "--enable-multimemory", "--asyncify",
@@ -159,12 +171,13 @@ def main():
         ], check=True)
         shutil.copyfile(alpine, temp / "alpine.erofs")
         digest = hashlib.sha256()
-        for file in (compiled, temp / "alpine.erofs"):
+        for file in (temp / "boot.wasm", temp / "alpine.erofs"):
             with file.open("rb") as stream:
                 digest.update(hashlib.file_digest(stream, "sha256").digest())
         (temp / "asset-id").write_text(digest.hexdigest()[:32] + "\n", encoding="ascii")
         compiled.replace(out / compiled.name)
         (temp / "alpine.erofs").replace(out / "alpine.erofs")
+        (temp / "boot.wasm").replace(out / "boot.wasm")
         (temp / "asset-id").replace(out / "asset-id")
 
 

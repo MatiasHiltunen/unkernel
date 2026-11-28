@@ -14,7 +14,9 @@ The Rust host cross-compiles Wasmtime and Cranelift for ARM64 and x86-64.
 Binaryen Asyncify lets Wasmtime park and resume Linux tasks, with saved
 stacks kept outside guest RAM. The host supplies WASI boot I/O, clocks and
 randomness, the console, local block devices and kwemu's hot-code JIT.
-Wasmtime caches compiled modules in Android's app cache.
+The build precompiles the kernel for each packaged ABI so the first launch
+can load native code directly. Wasmtime caches the hot guest code in
+Android's app cache.
 
 This app runs the single-CPU kernel with 128 MiB of guest RAM. Networking,
 graphical guest devices, audio, vsock and snapshots are outside the Android

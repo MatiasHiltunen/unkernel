@@ -42,29 +42,21 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_run(
     assets: JString,
     data: JString,
     cache: JString,
+    digest: JString,
 ) -> jint {
     let Some(console) = get(id) else { return 254 };
-    let paths = (|| -> jni::errors::Result<_> {
-        Ok([assets, data, cache]
-            .into_iter()
-            .map(|arg| {
-                env.get_string(&arg)
-                    .map(|value| PathBuf::from(String::from(value)))
-            })
-            .collect::<jni::errors::Result<Vec<_>>>()?)
+    let input = (|| -> jni::errors::Result<_> {
+        let assets = PathBuf::from(String::from(env.get_string(&assets)?));
+        let data = PathBuf::from(String::from(env.get_string(&data)?));
+        let cache = PathBuf::from(String::from(env.get_string(&cache)?));
+        let digest = String::from(env.get_string(&digest)?);
+        Ok((assets, data, cache, digest))
     })();
-    let Ok(paths) = paths else {
+    let Ok((assets, data, cache, digest)) = input else {
         console.finish();
         return 254;
     };
-    crate::run(
-        &paths[0].join("kernel.wasm"),
-        &paths[0].join("alpine.erofs"),
-        &paths[1],
-        Some(&paths[2]),
-        console,
-    )
-    .unwrap_or(254)
+    crate::run_apk(&assets, &data, &cache, console, &digest).unwrap_or(254)
 }
 
 #[unsafe(no_mangle)]

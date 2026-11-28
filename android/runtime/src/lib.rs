@@ -119,6 +119,22 @@ impl<'a> BootSections<'a> {
     }
 }
 
+fn kernel_config() -> Config {
+    let mut config = Config::new();
+    config
+        .wasm_multi_memory(true)
+        .max_wasm_stack(512 * 1024)
+        .cranelift_opt_level(wasmtime::OptLevel::SpeedAndSize);
+    config
+}
+
+#[cfg(feature = "precompile")]
+pub fn precompile_kernel(target: &str, wasm: &[u8]) -> Result<Vec<u8>> {
+    let mut config = kernel_config();
+    config.target(target)?;
+    Engine::new(&config)?.precompile_module(wasm)
+}
+
 /// Boot the Android UP bundle and run on the current thread until it halts.
 pub fn run(
     kernel: &Path,
@@ -127,7 +143,49 @@ pub fn run(
     cache: Option<&Path>,
     console: Arc<Console>,
 ) -> Result<i32> {
-    let result = boot(kernel, alpine, data, cache, console.clone());
+    run_guest(kernel, alpine, data, cache, console, |engine, wasm| {
+        Module::new(engine, wasm)
+    })
+}
+
+#[cfg(target_os = "android")]
+fn run_apk(
+    assets: &Path,
+    data: &Path,
+    cache: &Path,
+    console: Arc<Console>,
+    digest: &str,
+) -> Result<i32> {
+    use sha2::{Digest, Sha256};
+    run_guest(
+        &assets.join("boot.wasm"),
+        &assets.join("alpine.erofs"),
+        data,
+        Some(cache),
+        console,
+        |engine, _| {
+            let compiled = fs::read(assets.join("kernel.cwasm"))?;
+            ensure!(
+                format!("{:x}", Sha256::digest(&compiled)) == digest,
+                "the cached Android kernel does not match the APK"
+            );
+            // SAFETY: the expected digest comes from the signed APK. Its
+            // kernel was produced by precompile_kernel for this Wasmtime
+            // build and ABI. Only use the exact bytes we just verified.
+            unsafe { Module::deserialize(engine, &compiled) }
+        },
+    )
+}
+
+fn run_guest(
+    metadata: &Path,
+    alpine: &Path,
+    data: &Path,
+    cache: Option<&Path>,
+    console: Arc<Console>,
+    load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
+) -> Result<i32> {
+    let result = boot(metadata, alpine, data, cache, console.clone(), load);
     if let Err(error) = &result {
         console.write(format!("\r\n[Unkernel] {error:#}\r\n").as_bytes());
     }
@@ -136,16 +194,16 @@ pub fn run(
 }
 
 fn boot(
-    kernel: &Path,
+    metadata: &Path,
     alpine: &Path,
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
+    load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
 ) -> Result<i32> {
-    let wasm = fs::read(kernel)?;
+    let wasm = fs::read(metadata)?;
     let boot = BootSections::read(&wasm)?;
-    let mut config = Config::new();
-    config.wasm_multi_memory(true).max_wasm_stack(512 * 1024);
+    let mut config = kernel_config();
     if let Some(dir) = cache {
         let mut config_file = CacheConfig::new();
         config_file
@@ -154,7 +212,7 @@ fn boot(
         config.cache(Some(Cache::new(config_file)?));
     }
     let engine = Engine::new(&config)?;
-    let module = Module::new(&engine, &wasm)?;
+    let module = load(&engine, &wasm)?;
     const PAGES: u32 = 128 * 16; // 128 MiB with fixed bounds, as in the SDK.
     let needed_memory = module
         .imports()
