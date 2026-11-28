@@ -71,6 +71,29 @@ fn refuses_a_disk_that_needs_recovery() {
     assert!(archive.is_empty());
 }
 
+#[test]
+fn recovers_after_an_interrupted_disk_replacement() {
+    let work = Work::new();
+    let disk = work.0.join("kwdata.ext4");
+    let previous = disk.with_extension("before-restore");
+    let staged = disk.with_extension("restoring");
+    let original = image(0x55);
+    let replacement = image(0x22);
+
+    fs::write(&previous, &original).unwrap();
+    fs::write(&staged, &replacement).unwrap();
+    backup_disk(&disk, io::sink(), |_, _| Ok(())).unwrap();
+    assert_eq!(fs::read(&disk).unwrap(), original);
+    assert!(!previous.exists());
+    assert!(!staged.exists());
+
+    fs::write(&previous, &original).unwrap();
+    fs::write(&disk, &replacement).unwrap();
+    backup_disk(&disk, io::sink(), |_, _| Ok(())).unwrap();
+    assert_eq!(fs::read(&disk).unwrap(), replacement);
+    assert!(!previous.exists());
+}
+
 fn image(marker: u8) -> Vec<u8> {
     let mut data = vec![0; BLOCK * 16];
     let sb = &mut data[1024..2048];

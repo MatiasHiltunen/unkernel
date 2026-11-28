@@ -58,7 +58,7 @@ impl Disk {
 
     pub fn persistent(path: &Path, template: &[u8]) -> Result<Self> {
         let lock = lock(path)?;
-        crate::disk_backup::discard_staged_restore(path)?;
+        crate::disk_backup::recover_interrupted_restore(path)?;
         if !path.exists() {
             let partial = path.with_extension("part");
             let result = seed(&partial, template).and_then(|()| {

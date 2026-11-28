@@ -20,6 +20,7 @@ pub fn backup_disk(
     mut advance: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<()> {
     let _lock = lock(path)?;
+    recover_interrupted_restore(path)?;
     let mut disk = File::open(path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
             io::Error::new(
@@ -56,7 +57,7 @@ pub fn restore_disk(
     mut advance: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<()> {
     let _lock = lock(path)?;
-    discard_staged_restore(path)?;
+    recover_interrupted_restore(path)?;
     advance(0, 0)?;
     let mut decoder = MultiGzDecoder::new(input);
     let mut prefix = [0; BLOCK];
@@ -126,30 +127,45 @@ fn remove_staging(path: &Path) -> io::Result<()> {
     }
 }
 
-// Only call while holding the guest disk lock.
-pub(crate) fn discard_staged_restore(path: &Path) -> io::Result<()> {
+// Only call while holding the guest disk lock. If a restore stopped between
+// the two renames, move the original disk back before opening or seeding it.
+pub(crate) fn recover_interrupted_restore(path: &Path) -> io::Result<()> {
+    let previous = path.with_extension("before-restore");
+    if previous.try_exists()? {
+        let directory = File::open(parent(path))?;
+        if path.try_exists()? {
+            // The new disk was fully written before it was renamed into place.
+            directory.sync_all()?;
+            remove_staging(&previous)?;
+        } else {
+            fs::rename(&previous, path)?;
+            directory.sync_all()?;
+        }
+    }
     remove_staging(&path.with_extension("restoring"))
 }
 
 fn replace_disk(path: &Path, staged: &Path, directory: &File) -> io::Result<()> {
-    // Retain the old inode until the rename is durable. A hard link keeps
-    // the old sparse disk available without making another copy.
+    // Android app storage restricts hard links. Keep the old sparse disk
+    // under a recovery name until the replacement is durable.
     let previous = path.with_extension("before-restore");
-    remove_staging(&previous)?;
-    let had_disk = match fs::hard_link(path, &previous) {
+    let had_disk = match fs::rename(path, &previous) {
         Ok(()) => true,
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         Err(error) => return Err(error),
     };
-    if let Err(error) = fs::rename(staged, path) {
-        let _ = remove_staging(&previous);
-        return Err(error);
-    }
-    if let Err(error) = directory.sync_all() {
+    let commit = (|| {
+        if had_disk {
+            directory.sync_all()?;
+        }
+        fs::rename(staged, path)?;
+        directory.sync_all()
+    })();
+    if let Err(error) = commit {
         let rollback = if had_disk {
             fs::rename(&previous, path)
         } else {
-            fs::remove_file(path)
+            remove_staging(path)
         };
         if let Err(rollback) = rollback {
             return Err(io::Error::other(format!(
