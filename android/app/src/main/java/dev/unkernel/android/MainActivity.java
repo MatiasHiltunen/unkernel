@@ -46,6 +46,8 @@ public final class MainActivity extends Activity {
     private GuestDisplay display;
     private Button controlKey;
     private TextView settingsMemory;
+    private TextView settingsDistro;
+    private TextView systemDistro;
     private TextView systemMemory;
     private TextView systemStatus;
     private LinearLayout guestSettings;
@@ -160,7 +162,7 @@ public final class MainActivity extends Activity {
 
     private void update() {
         String state = session.status();
-        int color = session.stopping() || session.booting() || session.transferringDisk() ? AMBER
+        int color = session.stopping() || session.booting() || session.switching() || session.transferringDisk() ? AMBER
                 : session.active() ? GREEN : FAINT;
         String action = session.transferringDisk() ? "Cancel" : session.active() ? "Stop" : "Start";
         desktop.updateGuest(state, color, action,
@@ -169,6 +171,10 @@ public final class MainActivity extends Activity {
             systemStatus.setText(state);
             systemStatus.setTextColor(color == FAINT ? MUTED : color);
         }
+        String selected = session.selectedDistro().label;
+        if (!selected.contentEquals(settingsDistro.getText())) settingsDistro.setText(selected);
+        String guest = session.guestDistro().label + " · aarch64";
+        if (!guest.contentEquals(systemDistro.getText())) systemDistro.setText(guest);
         terminal.update();
         display.sessionChanged();
     }
@@ -190,6 +196,7 @@ public final class MainActivity extends Activity {
 
         guestSettings = pageContent();
         LinearLayout memory = section(guestSettings, "Virtual machine");
+        settingsDistro = row(memory, "Distribution", "", this::chooseDistro);
         settingsMemory = row(memory, "Guest memory", "", this::chooseMemory);
         LinearLayout storage = section(guestSettings, "Storage");
         row(storage, "Shared files", "/mnt/android", this::openSharedFiles);
@@ -247,7 +254,7 @@ public final class MainActivity extends Activity {
         LinearLayout content = pageContent();
         LinearLayout guest = section(content, "Virtual machine");
         systemStatus = row(guest, "Status", "", null);
-        row(guest, "Guest", "Alpine Linux · aarch64", null);
+        systemDistro = row(guest, "Guest", "", null);
         row(guest, "Runtime", "Wasmtime", null);
         systemMemory = row(guest, "Memory for next boot", "", null);
         LinearLayout host = section(content, "Host");
@@ -398,6 +405,21 @@ public final class MainActivity extends Activity {
         systemMemory.setText(label);
     }
 
+    private void chooseDistro() {
+        if (diskPickerOpen || session.transferringDisk() || session.stopping() || session.switching()) return;
+        VmSession.Distro[] choices = VmSession.Distro.values();
+        String[] names = new String[choices.length];
+        for (int i = 0; i < choices.length; i++) names[i] = choices[i].label;
+        showGuestDialog(new AlertDialog.Builder(this)
+                .setTitle("Linux distribution")
+                .setSingleChoiceItems(names, session.selectedDistro().ordinal(), null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(session.active() ? "Switch and restart" : "Start", (dialog, which) -> {
+                    int index = ((AlertDialog) dialog).getListView().getCheckedItemPosition();
+                    session.switchDistro(choices[index]);
+                }));
+    }
+
     private void chooseMemory() {
         int[] sizes = VmSession.MEMORY_CHOICES;
         String[] labels = new String[sizes.length];
@@ -431,7 +453,7 @@ public final class MainActivity extends Activity {
         }
         showGuestDialog(new AlertDialog.Builder(this)
                 .setTitle("Restore guest disk?")
-                .setMessage("Restoring replaces Alpine's files and installed packages with this backup. " +
+                .setMessage("Restoring replaces both distributions' files and installed packages with this backup. " +
                             "Back up the current disk first to keep its contents.")
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Restore disk",
@@ -450,7 +472,7 @@ public final class MainActivity extends Activity {
     private void openDiskDocument(boolean restore) {
         if (diskPickerOpen || session.transferringDisk()) return;
         if (session.active()) {
-            Toast.makeText(this, "Run poweroff in Alpine before working with its disk",
+            Toast.makeText(this, "Run poweroff in the guest before working with its disk",
                            Toast.LENGTH_LONG).show();
             return;
         }

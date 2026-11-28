@@ -39,6 +39,7 @@ const MAX_ETHERNET_FRAME: usize = 14 + 65_535;
 const MAX_VSOCK_FRAME: usize = 44 + 65_536;
 
 enum Event {
+    PowerOff,
     Net(Vec<u8>),
     Vsock(Vec<u8>),
     VsockReady(u32, u32),
@@ -227,6 +228,7 @@ async fn service(
         let event = tokio::select! {
             biased;
             _ = &mut stop => break,
+            _ = ports.console.poweroff.notified() => Some(Event::PowerOff),
             event = rx.recv() => event,
             _ = tokio::time::sleep(Duration::from_millis(timing)) => continue,
         };
@@ -356,6 +358,7 @@ fn fire(ctx: &Ctx<'_>, event: Event) -> rquickjs::Result<()> {
     let dev: Object = ctx.globals().get("__devices")?;
     let call = |name| dev.get::<_, Function>(name);
     match event {
+        Event::PowerOff => call("powerOff")?.call(()),
         Event::Net(packet) => call("net")?.call((TypedArray::<u8>::new(ctx.clone(), packet)?,)),
         Event::Vsock(packet) => call("vsock")?.call((TypedArray::<u8>::new(ctx.clone(), packet)?,)),
         Event::VsockReady(cid, size) => call("vsockReady")?.call((cid, size)),

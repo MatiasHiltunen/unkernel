@@ -3,12 +3,16 @@
 
 # Unkernel for Android
 
-The app boots Alpine Linux on Android 8.0 or later. It ships the kernel and
-read-only Alpine image in the APK, so boot works offline. It runs the
+The app boots Alpine Linux and Debian on Android 8.0 or later. It ships the
+kernel and both read-only images in the APK, so boot works offline. It runs the
 single-CPU kernel with 128 MiB to 4 GiB of guest RAM.
 
 ## Use the guest
 
+- **Distribution.** Alpine is the initial guest. Open **Settings → Guest → Distribution**,
+  choose **Debian** or **Alpine Linux**, and tap **Switch and restart**. The app
+  asks the running guest to power off, then boots the selected image. Each
+  distribution keeps its own home directory, packages and Docker images on the same disk.
 - **Desktop.** Use the Dock or search for an app in Launchpad. Phones show one
   window at a time. On wider screens, drag windows by their title bars or use
   their maximize controls. Choose a wallpaper in **Settings → Desktop**.
@@ -20,13 +24,13 @@ single-CPU kernel with 128 MiB to 4 GiB of guest RAM.
   Change the allocation in **Settings → Guest → Guest memory**, run `poweroff`,
   and tap **Start** in Control Center. Changing the allocation keeps the guest's
   disk. Prefer Automatic when sharing RAM with other apps.
-- **Network.** Alpine configures `eth0` using DHCP. Outbound IPv4 TCP and UDP
+- **Network.** Both guests configure `eth0` using DHCP. Outbound IPv4 TCP and UDP
   use Android's network connection, and name lookups use Android's DNS
   resolver. For example, run `sudo apk update` to check the Alpine repositories.
 - **Files.** The guest's persistent ext4 disk stores changes across boots.
   For file transfers, open **Shared files** from Launchpad or select the app's
   name in Android Files. The same folder is mounted read/write at
-  `/mnt/android` in Alpine. Copy ordinary files and folders through it.
+  `/mnt/android` in either distribution. Copy ordinary files and folders through it.
 - **Display and sound.** Select **Display** in the Dock to see a
   program using `/dev/fb0`. Touch acts as an absolute pointer. A physical
   keyboard sends evdev events while the display is focused. Guest ALSA and
@@ -42,12 +46,12 @@ framebuffer. GPU acceleration and VM snapshots are still unavailable.
 
 ## Back up and restore a guest disk
 
-Run `poweroff` in Alpine, then open **Settings → Guest → Back up disk**.
-Save the `.ext4.gz` archive using Android Files. The archive contains the Alpine
-disk, including home files and installed packages.
+Run `poweroff` in the guest, then open **Settings → Guest → Back up disk**.
+Save the `.ext4.gz` archive using Android Files. The archive includes home
+files and installed packages for both distributions.
 Use **Shared files** in Launchpad to copy `/mnt/android` through Android Files.
 
-With Alpine stopped, open **Settings → Guest → Restore disk**, select the archive,
+With the guest stopped, open **Settings → Guest → Restore disk**, select the archive,
 and confirm the replacement. Restore verifies the gzip stream and ext4
 superblock and geometry before installing a sparse image in the app's private
 storage. It needs enough free space to stage the imported disk beside the
@@ -99,44 +103,42 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 You can build a single ABI with `-PandroidAbis=arm64-v8a` or
 `-PandroidAbis=x86_64`. The build checks the SHA-256 of the default release
-assets. To try a local guest build, pass
-`-PkernelWasm=/path/to/unkernel.wasm -PalpineImage=/path/to/alpine.erofs`.
+images. To try local builds, pass `-PkernelWasm=/path/to/unkernel.wasm`,
+`-PalpineImage=/path/to/alpine.erofs` or `-PdebianImage=/path/to/debian.erofs`.
 Use a memory32 UP bundle with its initramfs, command line and data disk
 template intact.
 
-For a kernel with cgroup v2 device policies, install the host tools listed
-in the [kernel build guide](../kernel/README.md). Run this from the repo root.
+Gradle uses the Android kernel profile, including cgroup device BPF, IPv4 bridge
+networking and the Alpine Docker launcher. To rebuild the packaged kernel after
+changing its configuration or the guest launcher, install the tools from the
+[kernel build guide](../kernel/README.md) and run this from the repo root.
 
 ```sh
 kernel/build.sh android
-cd android
-./gradlew -PkernelWasm=../vendor/build/bundle/unkernel-android.wasm :app:assembleDebug
+gzip -n -9 -c vendor/build/bundle/unkernel-android.wasm > android/kernel/unkernel-android.wasm.gz
 ```
-
-The Android kernel profile includes cgroup device BPF and IPv4 bridge
-networking for Docker. Unprivileged BPF loads are disabled by default.
 
 Use the same debug keystore to update an installed build. Build with
 `-PsideBySide=true` to install **Unkernel Preview** next to **Unkernel**.
 Each app has its own guest disk and shared folder. To move files between
 them, copy through the two folders in Android Files.
 
-### Run Docker with the Android kernel profile
+### Run Docker
 
-Enable Alpine's community repository and install Docker and Buildx. Then build
-from the directory with your Dockerfile.
+With a network connection, run the following in Terminal. The first command
+installs and starts the guest's Docker Engine. Run the build in the directory
+that contains your Dockerfile.
 
 ```sh
-sudo /etc/kw-apk-enable
-sudo apk add docker
+docker info
 docker build .
 ```
 
-The guest starts Docker on demand each boot. It uses Docker's IPv4 bridge
-and stores images on the ext4 data disk at `/data/distros/alpine/docker`.
-The launcher adds the guest administrator who invokes it to the `docker`
-group if needed. A custom `/etc/docker/daemon.json` takes precedence over
-Unkernel's daemon settings.
+Alpine installs Buildx and uses Docker's IPv4 bridge. Debian uses the upstream
+image's Docker launcher, which installs Docker and crun and shares the guest
+network with containers by default. Images persist in `/data/distros/alpine/docker`
+and `/data/distros/debian/docker` respectively. Docker honors a custom
+`/etc/docker/daemon.json` in either guest.
 
 ### Sign a release
 

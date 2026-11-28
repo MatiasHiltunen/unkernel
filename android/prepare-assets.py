@@ -3,6 +3,7 @@
 # Copyright (C) 2026 The Unkernel contributors
 
 import argparse
+import gzip
 import hashlib
 import os
 from pathlib import Path
@@ -14,9 +15,10 @@ import tempfile
 import urllib.request
 
 RELEASE = "v0.2.0-261127-3b71fa5"
+ANDROID_KERNEL = Path(__file__).resolve().parent / "kernel/unkernel-android.wasm.gz"
 ASSETS = {
-    "unkernel-up.wasm": "4ead0694038670fb1530feb3a2f462dc84e4077e875296d72d8d79211f53e098",
     "alpine.erofs": "2b4d5ce3a4eaec57d772bce26d15647b1fd9fd48d52eeb2563b3a1bd66735115",
+    "debian.erofs": "18e863fd85a63b26f1b017ad76f560f169e8dde74619f0378f72bfaae22db30d",
 }
 BINARYEN = "version_133"
 BINARYEN_HASHES = {
@@ -158,6 +160,7 @@ def main():
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--kernel", type=Path)
     parser.add_argument("--alpine", type=Path)
+    parser.add_argument("--debian", type=Path)
     args = parser.parse_args()
     out, cache = args.out.resolve(), args.cache.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -167,12 +170,13 @@ def main():
     def asset(name):
         return verified_download(f"{release}/{name}", cache / name, ASSETS[name])
 
-    kernel = args.kernel or asset("unkernel-up.wasm")
     alpine = args.alpine or asset("alpine.erofs")
+    debian = args.debian or asset("debian.erofs")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         temp = Path(temp)
         source = temp / "with-stack-memory.wasm"
-        source_wasm, metadata = adapt_kernel(kernel.read_bytes())
+        bundle = args.kernel.read_bytes() if args.kernel else gzip.decompress(ANDROID_KERNEL.read_bytes())
+        source_wasm, metadata = adapt_kernel(bundle)
         source.write_bytes(source_wasm)
         (temp / "boot.wasm").write_bytes(metadata)
         prepare_streams(cache, temp)
@@ -184,13 +188,15 @@ def main():
             "-O1", "-o", str(compiled),
         ], check=True)
         shutil.copyfile(alpine, temp / "alpine.erofs")
+        shutil.copyfile(debian, temp / "debian.erofs")
         digest = hashlib.sha256()
-        for file in (temp / "boot.wasm", temp / "alpine.erofs", temp / "streams.js"):
+        for file in (temp / "boot.wasm", temp / "alpine.erofs", temp / "debian.erofs", temp / "streams.js"):
             with file.open("rb") as stream:
                 digest.update(hashlib.file_digest(stream, "sha256").digest())
         (temp / "asset-id").write_text(digest.hexdigest()[:32] + "\n", encoding="ascii")
         compiled.replace(out / compiled.name)
         (temp / "alpine.erofs").replace(out / "alpine.erofs")
+        (temp / "debian.erofs").replace(out / "debian.erofs")
         (temp / "boot.wasm").replace(out / "boot.wasm")
         (temp / "streams.js").replace(out / "streams.js")
         (temp / "streams-LICENSE.txt").replace(out / "streams-LICENSE.txt")

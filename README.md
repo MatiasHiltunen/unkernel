@@ -3,11 +3,12 @@
 > [!WARNING]
 > **Alpha software.** Bugs and crashes can cause guest data loss. Back up important files before upgrading.
 
-Run Alpine Linux locally on Android with a real Linux kernel compiled to
+Run Alpine Linux or Debian locally on Android with a real Linux kernel compiled to
 WebAssembly and a native Rust host powered by Wasmtime. The APK boots offline
 into a touch-friendly desktop with a terminal, configurable guest RAM,
 persistent disk with backup and restore, shared files, outbound IPv4 networking,
-and basic display and audio.
+and basic display and audio. Switch distributions in **Settings → Guest → Distribution**.
+Run `docker info` in either guest to install and start Docker.
 
 **Android 8.0+ · ARM64 and x86‑64**
 

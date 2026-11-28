@@ -6,36 +6,38 @@ cli=/usr/bin/docker
 socket=/var/run/docker.sock
 start=/usr/lib/kw/android/start-docker
 
-if [ ! -x "$cli" ]; then
-	echo "docker: install the Alpine package with sudo apk add docker" >&2
-	exit 127
+if [ "$(cat /usr/lib/kw-distro)" = debian ]; then
+	# Debian ships its own installer and service launcher in the distro image.
+	exec /usr/local/bin/docker "$@"
 fi
+
+client() {
+	if [ ! -x "$cli" ]; then
+		echo 'docker: install the client with sudo apk add docker-cli, or run docker info to install the local engine' >&2
+		exit 127
+	fi
+	exec "$cli" "$@"
+}
 
 # Let the CLI handle explicit endpoints, client-only commands and contexts.
 case "${1:-}" in
-	''|help|completion|context|login|logout|--help|-h|--version|-v) exec "$cli" "$@" ;;
+	''|help|completion|context|login|logout|--help|-h|--version|-v) client "$@" ;;
 esac
 for arg do
 	case "$arg" in
-		--host|--host=*|-H*|--context|--context=*|-c*|--config|--config=*) exec "$cli" "$@" ;;
+		--host|--host=*|-H*|--context|--context=*|-c*|--config|--config=*) client "$@" ;;
 		-*) ;;
 		*) break ;;
 	esac
 done
-if [ -n "${DOCKER_HOST:-}" ] || { [ -n "${DOCKER_CONTEXT:-}" ] && [ "$DOCKER_CONTEXT" != default ]; }; then
-	exec "$cli" "$@"
-fi
+case "${DOCKER_CONTEXT:-}" in ''|default) ;; *) client "$@" ;; esac
+case "${DOCKER_HOST:-}" in ''|unix:///run/docker.sock|unix:///var/run/docker.sock) ;; *) client "$@" ;; esac
 config="${DOCKER_CONFIG:-$HOME/.docker}"
-if [ -f "$config/config.json" ] && [ "$("$cli" context show 2>/dev/null)" != default ]; then
-	exec "$cli" "$@"
-fi
-if [ ! -x /usr/bin/dockerd ]; then
-	[ ! -S "$socket" ] || exec "$cli" "$@"
-	echo "docker: install Docker Engine in Alpine with sudo apk add docker" >&2
-	exit 127
+if [ -x "$cli" ] && [ -f "$config/config.json" ] && [ "$("$cli" context show 2>/dev/null)" != default ]; then
+	client "$@"
 fi
 
-if [ -w "$socket" ] && awk '$4 == "00010000" && $8 ~ /^\/(var\/)?run\/docker[.]sock$/ { ready = 1 } END { exit !ready }' /proc/net/unix; then
+if [ -x "$cli" ] && [ -w "$socket" ] && awk '$4 == "00010000" && $8 ~ /^\/(var\/)?run\/docker[.]sock$/ { ready = 1 } END { exit !ready }' /proc/net/unix; then
 	exec "$cli" "$@"
 fi
 if [ "$(id -u)" = 0 ]; then

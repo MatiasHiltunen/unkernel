@@ -21,6 +21,7 @@ def runtime = rootProject.file('runtime')
 def assetScript = rootProject.file('prepare-assets.py')
 def customKernel = providers.gradleProperty('kernelWasm')
 def customAlpine = providers.gradleProperty('alpineImage')
+def customDebian = providers.gradleProperty('debianImage')
 def sideBySide = providers.gradleProperty('sideBySide').getOrElse('false').toBoolean()
 def signing = [
     keystore: providers.environmentVariable('UNKERNEL_ANDROID_KEYSTORE').orNull,
@@ -44,8 +45,8 @@ android {
         manifestPlaceholders.unkernelLabel = sideBySide ? 'Unkernel Preview' : 'Unkernel'
         minSdk minAndroidApi
         targetSdk 35
-        versionCode 11
-        versionName '0.6.0'
+        versionCode 12
+        versionName '0.6.1'
         ndk.abiFilters.addAll(abis)
     }
 
@@ -90,19 +91,21 @@ dependencies {
 def prepareGuest = tasks.register('prepareGuest', Exec) {
     inputs.file(assetScript)
     inputs.property('wasmOpt', providers.environmentVariable('WASM_OPT').orElse('bundled'))
-    if (customKernel.isPresent()) inputs.file(rootProject.file(customKernel.get()))
+    inputs.file(rootProject.file(customKernel.getOrElse('kernel/unkernel-android.wasm.gz')))
     if (customAlpine.isPresent()) inputs.file(rootProject.file(customAlpine.get()))
+    if (customDebian.isPresent()) inputs.file(rootProject.file(customDebian.get()))
     outputs.dir(preparedGuest)
     def argsList = ['python3', assetScript, preparedGuest.get().asFile,
                     '--cache', rootProject.layout.buildDirectory.dir('downloads').get().asFile]
     if (customKernel.isPresent()) argsList += ['--kernel', rootProject.file(customKernel.get())]
     if (customAlpine.isPresent()) argsList += ['--alpine', rootProject.file(customAlpine.get())]
+    if (customDebian.isPresent()) argsList += ['--debian', rootProject.file(customDebian.get())]
     commandLine(argsList)
 }
 
 def packageGuest = tasks.register('packageGuest', Sync) {
     dependsOn(prepareGuest)
-    from(preparedGuest) { include 'boot.wasm', 'alpine.erofs', 'streams.js', 'asset-id' }
+    from(preparedGuest) { include 'boot.wasm', 'alpine.erofs', 'debian.erofs', 'streams.js', 'asset-id' }
     into(generatedAssets)
 }
 

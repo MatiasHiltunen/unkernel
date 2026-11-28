@@ -3,7 +3,7 @@
 
 import { NetStack, ip4 } from "./net.ts";
 import { VsockHost } from "./vsock.ts";
-import { MountTable } from "./mounts.ts";
+import { guestRun, MountTable } from "./mounts.ts";
 import { ERRNO, FsError } from "./fs.ts";
 
 const log = (text) => __log(text);
@@ -136,13 +136,30 @@ const share = {
 const vsock = new VsockHost({ send: packet => __receive("vsock", packet), log });
 const mounts = new MountTable(vsock, log);
 let ready = false;
+let pendingPowerOff = false;
+
+function powerOff() {
+	if (!ready) {
+		pendingPowerOff = true;
+		return;
+	}
+	guestRun(vsock, "/usr/local/sbin/poweroff", [], 120_000).then(result => {
+		if (result.exitCode !== 0) log("Run poweroff in Terminal to finish switching distributions.");
+	}, () => log("Run poweroff in Terminal to finish switching distributions."));
+}
+
 globalThis.__devices = {
+	powerOff,
 	net: frame => network.send(frame),
 	vsock: packet => vsock.receive(packet),
 	vsockReady(cid, max) {
 		vsock.deviceReady(cid, max);
 		if (!ready) {
 			ready = true;
+			if (pendingPowerOff) {
+				pendingPowerOff = false;
+				powerOff();
+			}
 			mounts.mount("/mnt/android", share, { timeout: 120_000 }).then(
 				() => log("Shared files mounted at /mnt/android"),
 				error => log(String(error)),

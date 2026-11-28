@@ -42,6 +42,7 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_run(
     _: JClass,
     id: jlong,
     assets: JString,
+    image: JString,
     data: JString,
     cache: JString,
     digest: JString,
@@ -51,18 +52,20 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_run(
     let Some(console) = get(id) else { return 254 };
     let input = (|| -> jni::errors::Result<_> {
         let assets = PathBuf::from(String::from(env.get_string(&assets)?));
+        let image = PathBuf::from(String::from(env.get_string(&image)?));
         let data = PathBuf::from(String::from(env.get_string(&data)?));
         let cache = PathBuf::from(String::from(env.get_string(&cache)?));
         let digest = String::from(env.get_string(&digest)?);
         let shared = PathBuf::from(String::from(env.get_string(&shared)?));
-        Ok((assets, data, cache, digest, shared))
+        Ok((assets, image, data, cache, digest, shared))
     })();
-    let Ok((assets, data, cache, digest, shared)) = input else {
+    let Ok((assets, image, data, cache, digest, shared)) = input else {
         console.finish();
         return 254;
     };
     crate::run_apk(
         &assets,
+        &image,
         &data,
         &cache,
         console,
@@ -177,6 +180,13 @@ extern "system" fn Java_dev_unkernel_android_NativeVm_resize(
         && rows != 0
     {
         console.resize(cols, rows);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_unkernel_android_NativeVm_powerOff(_: JNIEnv, _: JClass, id: jlong) {
+    if let Some(console) = get(id) {
+        console.request_poweroff();
     }
 }
 

@@ -111,13 +111,14 @@ fn alpine_uses_networking_shared_files_and_media() {
          exec 3>/dev/fb0; printf '\\021\\042\\063\\000' >&3; \
          echo display-ready; \
          dd if=/dev/input/event2 bs=24 count=1 2>/dev/null | od -An -t u2 -j 16; \
-         exec 3>&-; dd if=/dev/zero of=/dev/dsp bs=800 count=4; sleep 1; poweroff\r"
+         exec 3>&-; dd if=/dev/zero of=/dev/dsp bs=800 count=4; sleep 1; echo shutdown-ready; sleep 300\r"
     );
     let mut output = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(140);
     let mut sent = false;
     let mut framebuffer = false;
     let mut waiting_for_pointer = false;
+    let mut shutdown_requested = false;
     loop {
         if Instant::now() >= deadline {
             console.stop();
@@ -139,6 +140,10 @@ fn alpine_uses_networking_shared_files_and_media() {
             Ok(bytes) => {
                 output.extend(bytes);
                 let text = String::from_utf8_lossy(&output);
+                if !shutdown_requested && text.contains("\r\nshutdown-ready\r\n") {
+                    console.request_poweroff();
+                    shutdown_requested = true;
+                }
                 if !sent && text.contains('⇒') && text.contains("Shared files mounted") {
                     assert_eq!(console.send(commands.as_bytes()), commands.len());
                     sent = true;

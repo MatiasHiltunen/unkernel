@@ -50,10 +50,10 @@ pub struct Disk {
 }
 
 impl Disk {
-    pub fn alpine(path: &Path) -> Result<Self> {
+    pub fn image(path: &Path) -> Result<Self> {
         let file = File::open(path)?;
         let size = file.metadata()?.len();
-        ensure!(size > 0 && size % 512 == 0, "invalid Alpine disk size");
+        ensure!(size > 0 && size % 512 == 0, "invalid distro image size");
         Ok(Self {
             file,
             size,

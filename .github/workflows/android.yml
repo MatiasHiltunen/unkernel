@@ -63,7 +63,7 @@ jobs:
           ./gradlew :app:assembleRelease :app:lintRelease
           cargo test --release --locked --features precompile --manifest-path runtime/Cargo.toml --test disk_backup
           UNKERNEL_ANDROID_ASSETS="$PWD/app/build/guest" cargo test --release --locked \
-            --features precompile --manifest-path runtime/Cargo.toml --test alpine -- --ignored
+            --features precompile --manifest-path runtime/Cargo.toml --test alpine --test services -- --ignored
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

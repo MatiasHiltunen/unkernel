@@ -16,6 +16,13 @@ exec 9>"$state/start.lock"
 	exit 1
 }
 
+if [ ! -x /usr/bin/docker ] || { [ ! -x /usr/bin/dockerd ] && [ ! -S "$socket" ]; }; then
+	echo 'docker: installing Docker Engine and Buildx from Alpine' >&2
+	/usr/lib/kw/net wait
+	/etc/kw-apk-enable
+	apk add docker docker-cli-buildx </dev/null >&2
+fi
+
 listening() {
 	[ -S "$1" ] && awk -v path="${1#/var}" '
 		$4 == "00010000" && ($8 == path || $8 == "/var" path) { ready = 1 }
@@ -83,8 +90,10 @@ if ! listening "$socket"; then
 	wait_for_socket "$socket" "$!" || true
 fi
 # BuildKit can still be initializing after dockerd opens the socket.
-if ! listening "$socket" || ! timeout -k 1 210 env -i "PATH=$PATH" HOME=/root /usr/bin/docker \
-	--host "unix://$socket" version --format '{{.Server.APIVersion}}' >/dev/null 2>&1; then
+if ! listening "$socket" || ! timeout -k 1 210 env -i "PATH=$PATH" HOME=/root sh -c '
+	until /usr/bin/docker --host "unix://$1" version --format "{{.Server.APIVersion}}" >/dev/null 2>&1; do
+		sleep 1
+	done' sh "$socket"; then
 	echo "docker: the daemon did not become ready ($log)" >&2
 	[ ! -r "$log" ] || tail -n 8 "$log" >&2
 	exit 1

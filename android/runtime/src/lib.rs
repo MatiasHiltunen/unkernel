@@ -161,18 +161,18 @@ pub fn precompile_kernel(target: &str, wasm: &[u8]) -> Result<Vec<u8>> {
 /// Boot the Android UP bundle and run on the current thread until it halts.
 pub fn run(
     kernel: &Path,
-    alpine: &Path,
+    image: &Path,
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
 ) -> Result<i32> {
-    run_configured(kernel, alpine, data, cache, console, BootOptions::default())
+    run_configured(kernel, image, data, cache, console, BootOptions::default())
 }
 
 /// Boot a kernel with the Android Ethernet and host file devices.
 pub fn run_with_services(
     kernel: &Path,
-    alpine: &Path,
+    image: &Path,
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
@@ -180,7 +180,7 @@ pub fn run_with_services(
 ) -> Result<i32> {
     run_configured(
         kernel,
-        alpine,
+        image,
         data,
         cache,
         console,
@@ -194,7 +194,7 @@ pub fn run_with_services(
 /// Boot the Android UP bundle with the specified guest RAM and devices.
 pub fn run_configured(
     kernel: &Path,
-    alpine: &Path,
+    image: &Path,
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
@@ -202,7 +202,7 @@ pub fn run_configured(
 ) -> Result<i32> {
     run_guest(
         kernel,
-        alpine,
+        image,
         data,
         cache,
         console,
@@ -214,6 +214,7 @@ pub fn run_configured(
 #[cfg(target_os = "android")]
 fn run_apk(
     assets: &Path,
+    image: &Path,
     data: &Path,
     cache: &Path,
     console: Arc<Console>,
@@ -224,7 +225,7 @@ fn run_apk(
     use sha2::{Digest, Sha256};
     run_guest(
         &assets.join("boot.wasm"),
-        &assets.join("alpine.erofs"),
+        image,
         data,
         Some(cache),
         console,
@@ -252,22 +253,14 @@ fn run_apk(
 
 fn run_guest(
     metadata: &Path,
-    alpine: &Path,
+    image: &Path,
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
     options: BootOptions<'_>,
     load: impl FnOnce(&Engine, &[u8]) -> Result<Module>,
 ) -> Result<i32> {
-    let result = boot(
-        metadata,
-        alpine,
-        data,
-        cache,
-        console.clone(),
-        options,
-        load,
-    );
+    let result = boot(metadata, image, data, cache, console.clone(), options, load);
     if let Err(error) = &result {
         console.write(format!("\r\n[Unkernel] {error:#}\r\n").as_bytes());
     }
@@ -277,7 +270,7 @@ fn run_guest(
 
 fn boot(
     metadata: &Path,
-    alpine: &Path,
+    image: &Path,
     data: &Path,
     cache: Option<&Path>,
     console: Arc<Console>,
@@ -345,7 +338,7 @@ fn boot(
             ],
             initrd: boot.initrd.to_vec(),
             initrd_pos: None,
-            disks: [Disk::alpine(alpine)?, Disk::persistent(data, boot.disk)?],
+            disks: [Disk::image(image)?, Disk::persistent(data, boot.disk)?],
             scheduler: Scheduler::default(),
             jit: Jit::default(),
             devices,
@@ -354,7 +347,7 @@ fn boot(
     );
     drop(wasm);
     let memory = Memory::new(&mut store, MemoryType::new(pages, Some(pages)))
-        .map_err(|error| format_err!("cannot allocate {memory_mib} MiB for Alpine: {error}"))?;
+        .map_err(|error| format_err!("cannot allocate {memory_mib} MiB for the guest: {error}"))?;
     store.data_mut().memory = Some(memory);
 
     let mut linker = Linker::new(&engine);

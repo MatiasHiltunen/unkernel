@@ -28,7 +28,9 @@ under GPL-2.0-or-later in the Android directory of the source repository.
   [cap-std](https://github.com/bytecodealliance/cap-std). Tokio uses the MIT
   license. cap-std is used under Apache-2.0 with the LLVM exception, reproduced
   in the Wasmtime license file.
-- [Unkernel guest bundle and Alpine image](https://github.com/pithings/unkernel/releases/tag/v0.2.0-261127-3b71fa5).
-  The [corresponding build source](https://github.com/pithings/unkernel/tree/v0.2.0-261127-3b71fa5)
-  includes the Linux patches, the guest image recipes and the guest notices.
-  The GPL-2.0-only Linux kernel and BusyBox are bundled as guest assets.
+- The GPL-2.0-only Linux kernel and BusyBox are bundled as guest assets.
+  This fork supplies the [Android kernel build and patches](../../kernel/README.md)
+  and [Android guest files](../guest).
+- The Alpine and Debian images come from the [pinned upstream release](https://github.com/pithings/unkernel/releases/tag/v0.2.0-261127-3b71fa5).
+  Its [source tree](https://github.com/pithings/unkernel/tree/v0.2.0-261127-3b71fa5)
+  contains the guest image recipes and notices.

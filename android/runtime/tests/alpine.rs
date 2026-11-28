@@ -29,6 +29,7 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
     let first = boot(
         &assets,
         &temporary,
+        "alpine",
         128,
         "uname -m; cat /etc/alpine-release; stty size; seq 100 | tail -n 1; \
          dd if=/dev/zero of=/home/user/io-check bs=1M count=8 2>/dev/null && sync && \
@@ -52,6 +53,7 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
     let second = boot(
         &assets,
         &temporary,
+        "alpine",
         4096,
         "awk '/^MemTotal:/{print \"ram-kib\",$2}' /proc/meminfo; cat /home/user/android-test; poweroff",
     );
@@ -64,6 +66,19 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
         "{second}"
     );
     assert!(second.contains("\r\ndisk-retained\r\n"), "{second}");
+
+    let debian = boot(
+        &assets,
+        &temporary,
+        "debian",
+        256,
+        "echo; cat /usr/lib/kw-distro; test ! -e ~/android-test && echo debian-home-clean; \
+         echo debian-retained > ~/android-test; poweroff",
+    );
+    assert!(
+        debian.contains("\r\ndebian\r\n") && debian.contains("\r\ndebian-home-clean\r\n"),
+        "{debian}"
+    );
 
     let archive = temporary.join("guest.ext4.gz");
     backup_disk(
@@ -83,24 +98,33 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
     let third = boot(
         &assets,
         &restored,
+        "alpine",
         128,
         "cat /home/user/android-test; poweroff",
     );
     assert!(third.contains("\r\ndisk-retained\r\n"), "{third}");
+    let fourth = boot(
+        &assets,
+        &restored,
+        "debian",
+        256,
+        "echo; cat ~/android-test; poweroff",
+    );
+    assert!(fourth.contains("\r\ndebian-retained\r\n"), "{fourth}");
 }
 
-fn boot(assets: &Path, temporary: &Path, memory_mib: u32, command: &str) -> String {
+fn boot(assets: &Path, temporary: &Path, distro: &str, memory_mib: u32, command: &str) -> String {
     let console = Arc::new(Console::default());
     console.resize(100, 30);
     let vm_console = Arc::clone(&console);
     let kernel = assets.join("kernel.wasm");
-    let alpine = assets.join("alpine.erofs");
+    let image = assets.join(format!("{distro}.erofs"));
     let data = temporary.join("kwdata.ext4");
     let cache = temporary.join("cache");
     let vm = thread::spawn(move || {
         run_configured(
             &kernel,
-            &alpine,
+            &image,
             &data,
             Some(&cache),
             vm_console,
@@ -148,7 +172,7 @@ fn boot(assets: &Path, temporary: &Path, memory_mib: u32, command: &str) -> Stri
     reader.join().unwrap();
     let output = String::from_utf8_lossy(&bytes).into_owned();
     assert_eq!(vm.join().unwrap().unwrap(), 0, "{output}");
-    assert!(sent && output.contains("Welcome to Alpine"), "{output}");
+    assert!(sent, "{output}");
     output
 }
 

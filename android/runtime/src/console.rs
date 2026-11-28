@@ -27,6 +27,7 @@ pub struct Console {
     size: AtomicU32,
     interrupts: AtomicU32,
     stopped: AtomicBool,
+    pub(crate) poweroff: tokio::sync::Notify,
 }
 
 impl Console {
@@ -90,6 +91,11 @@ impl Console {
 
     pub fn stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
+    }
+
+    /// Ask the guest's init to shut down through its management socket.
+    pub fn request_poweroff(&self) {
+        self.poweroff.notify_one();
     }
 
     pub fn input_len(&self) -> usize {

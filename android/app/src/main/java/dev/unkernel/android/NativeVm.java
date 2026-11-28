@@ -10,7 +10,7 @@ final class NativeVm {
     }
 
     static native long create();
-    static native int run(long session, String assets, String dataDisk, String cache, String kernelDigest,
+    static native int run(long session, String assets, String distroImage, String dataDisk, String cache, String kernelDigest,
                           String sharedFolder, int memoryMiB);
     static native void transferDisk(String dataDisk, int descriptor, boolean restore, DiskTransfer state)
             throws IOException;
@@ -18,6 +18,7 @@ final class NativeVm {
     static native void write(long session, byte[] input);
     static native void resize(long session, int columns, int rows);
     static native void stop(long session);
+    static native void powerOff(long session);
     static native void destroy(long session);
     static native long frame(long session, int[] pixels);
     static native void pointer(long session, int x, int y, int button);

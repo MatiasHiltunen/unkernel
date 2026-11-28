@@ -30,7 +30,21 @@ import java.util.concurrent.Semaphore;
 final class VmSession extends TerminalOutput {
     static final int[] MEMORY_CHOICES = {0, 128, 256, 512, 768, 1024, 1536, 2048, 2560, 3072, 3584, 4096};
     private static final String MEMORY_KEY = "guest_ram_mib";
+    private static final String DISTRO_KEY = "guest_distribution";
     private static final long MIB = 1024L * 1024L;
+
+    enum Distro {
+        ALPINE("Alpine Linux", "alpine.erofs"),
+        DEBIAN("Debian", "debian.erofs");
+
+        final String label;
+        final String image;
+
+        Distro(String label, String image) {
+            this.label = label;
+            this.image = image;
+        }
+    }
 
     static {
         // Match the ANSI palette in web/src/style.css.
@@ -62,6 +76,8 @@ final class VmSession extends TerminalOutput {
     private int cellWidth = 8;
     private int cellHeight = 16;
     private int activeMemoryMiB;
+    private Distro selectedDistro;
+    private Distro activeDistro;
     private String status = "Stopped";
     private boolean stopping;
     private boolean booting;
@@ -71,14 +87,20 @@ final class VmSession extends TerminalOutput {
     VmSession(Context context) {
         this.context = context.getApplicationContext();
         preferences = this.context.getSharedPreferences("vm", Context.MODE_PRIVATE);
+        selectedDistro = Distro.DEBIAN.name().equals(preferences.getString(DISTRO_KEY, ""))
+                ? Distro.DEBIAN : Distro.ALPINE;
         terminal = newTerminal();
     }
 
     TerminalEmulator terminal() { return terminal; }
     String status() {
         if (diskTransfer != null) return diskTransfer.label();
+        if (switching() && !stopping) return "Switching to " + selectedDistro.label;
         return active() ? status + " · " + activeMemoryMiB + " MiB" : status;
     }
+    Distro selectedDistro() { return selectedDistro; }
+    Distro guestDistro() { return active() ? activeDistro : selectedDistro; }
+    boolean switching() { return active() && activeDistro != selectedDistro; }
     boolean active() { return handle != 0; }
     boolean stopping() { return stopping; }
     boolean booting() { return booting; }
@@ -95,6 +117,18 @@ final class VmSession extends TerminalOutput {
 
     void setMemoryChoice(int size) {
         preferences.edit().putInt(MEMORY_KEY, size).apply();
+    }
+
+    void switchDistro(Distro distro) {
+        if (transferringDisk() || stopping || switching()) return;
+        selectedDistro = distro;
+        preferences.edit().putString(DISTRO_KEY, distro.name()).apply();
+        if (!active()) {
+            start();
+        } else if (switching()) {
+            NativeVm.powerOff(handle);
+            notifyListener();
+        }
     }
 
     int automaticMemory() {
@@ -128,10 +162,12 @@ final class VmSession extends TerminalOutput {
         int memoryMiB = size == 0 ? automaticMemory() : size;
         long id = NativeVm.create();
         handle = id;
+        Distro distro = selectedDistro;
+        activeDistro = distro;
         activeMemoryMiB = memoryMiB;
         terminal = newTerminal();
         NativeVm.resize(id, columns, rows);
-        status = "Booting Alpine";
+        status = "Booting " + distro.label;
         booting = true;
         stopping = false;
         notifyListener();
@@ -147,11 +183,12 @@ final class VmSession extends TerminalOutput {
                     default -> throw new IOException("Unsupported native ABI");
                 };
                 String digest = assetId("aot/" + abi + ".sha256", 64);
-                Path assets = bootAssets(abi, digest);
+                Path assets = bootAssets(abi, digest, distro);
                 Path data = dataDisk();
                 Path cache = context.getCacheDir().toPath().resolve("wasmtime");
                 Files.createDirectories(cache);
-                exit[0] = NativeVm.run(id, assets.toString(), data.toString(), cache.toString(), digest,
+                exit[0] = NativeVm.run(id, assets.toString(), assets.resolve(distro.image).toString(),
+                        data.toString(), cache.toString(), digest,
                         SharedFilesProvider.folder(context).getAbsolutePath(), memoryMiB);
             } catch (IOException | RuntimeException error) {
                 String message = "\r\n[Unkernel] " + error.getMessage() + "\r\n";
@@ -286,6 +323,7 @@ final class VmSession extends TerminalOutput {
 
     private void onExit(long id, int code) {
         if (id != handle) return;
+        boolean restart = switching() && !stopping && (code == 0 || code == 2);
         handle = 0;
         stopping = false;
         booting = false;
@@ -297,7 +335,8 @@ final class VmSession extends TerminalOutput {
             case 253 -> "Kernel panic";
             default -> "Boot or runtime error";
         };
-        notifyListener();
+        if (restart) start();
+        else notifyListener();
     }
 
     private void notifyListener() {
@@ -315,13 +354,13 @@ final class VmSession extends TerminalOutput {
         }
     }
 
-    private Path bootAssets(String abi, String digest) throws IOException {
+    private Path bootAssets(String abi, String digest, Distro distro) throws IOException {
         String id = assetId("asset-id", 32) + "-" + digest.substring(0, 16);
         Path directory = context.getCacheDir().toPath().resolve("guest-" + id);
         Files.createDirectories(directory);
         extract("boot.wasm", directory.resolve("boot.wasm"));
         extract("streams.js", directory.resolve("streams.js"));
-        extract("alpine.erofs", directory.resolve("alpine.erofs"));
+        extract(distro.image, directory.resolve(distro.image));
         extract("aot/" + abi + ".cwasm", directory.resolve("kernel.cwasm"));
         return directory;
     }

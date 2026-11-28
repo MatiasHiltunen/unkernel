@@ -25,7 +25,7 @@ pub fn backup_disk(
         if error.kind() == io::ErrorKind::NotFound {
             io::Error::new(
                 error.kind(),
-                "Start Alpine and run poweroff to create a guest disk",
+                "Start the guest and run poweroff to create a guest disk",
             )
         } else {
             error
@@ -199,7 +199,7 @@ fn ext4_size(prefix: &[u8; BLOCK]) -> io::Result<u64> {
     }
     if le16(0x3a) != 1 || incompat & 0x4 != 0 {
         return Err(invalid(
-            "The ext4 disk needs a clean shutdown. Boot Alpine and run poweroff before exporting it.",
+            "The ext4 disk needs a clean shutdown. Boot the guest and run poweroff before exporting it.",
         ));
     }
     // METADATA_CSUM uses CRC32C with an initial value of all ones.
