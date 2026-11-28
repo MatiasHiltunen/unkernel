@@ -91,3 +91,7 @@ The smoke tests check the console, AArch64 user space, clean power-off,
 guest RAM selection, disk persistence across RAM changes, DHCP, DNS, TCP,
 UDP, shared files, framebuffer output, pointer input and PCM playback. The
 `services` test uses local host sockets.
+
+## Roadmap
+
+See the [Android roadmap](ROADMAP.md) for planned improvements and release checks.
