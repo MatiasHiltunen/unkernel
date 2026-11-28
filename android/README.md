@@ -7,8 +7,8 @@ The app boots Alpine Linux to a native, interactive terminal on Android 8.0
 or later. It ships the kernel and read-only Alpine image in the APK, so boot
 works offline. Changes go to a sparse ext4 image in the app's private files.
 Tap the terminal to open the keyboard. The key bar provides Ctrl, Esc, Tab
-and the arrow keys. Use `poweroff` in the shell for a clean guest shutdown;
-the toolbar's **Stop** button stops the VM immediately.
+and the arrow keys. Use `poweroff` in the shell for a clean guest shutdown.
+The toolbar's **Stop** button stops the VM immediately.
 
 The Rust host cross-compiles Wasmtime and Cranelift for ARM64 and x86-64.
 Binaryen Asyncify lets Wasmtime park and resume Linux tasks, with saved
