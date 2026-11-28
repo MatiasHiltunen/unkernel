@@ -11,7 +11,7 @@ log="$state/dockerd.log"
 umask 077
 mkdir -p "$state"
 exec 9>"$state/start.lock"
-/run/kw-lower/bin/timeout 240 /run/kw-lower/bin/flock 9 || {
+/run/kw-lower/bin/timeout 450 /run/kw-lower/bin/flock 9 || {
 	echo 'docker: the daemon is still starting' >&2
 	exit 1
 }
@@ -82,7 +82,8 @@ if ! listening "$socket"; then
 	setsid /usr/bin/dockerd "$@" </dev/null >"$log" 2>&1 9>&- &
 	wait_for_socket "$socket" "$!" || true
 fi
-if ! listening "$socket" || ! timeout -k 1 90 env -i "PATH=$PATH" HOME=/root /usr/bin/docker \
+# BuildKit can still be initializing after dockerd opens the socket.
+if ! listening "$socket" || ! timeout -k 1 210 env -i "PATH=$PATH" HOME=/root /usr/bin/docker \
 	--host "unix://$socket" version --format '{{.Server.APIVersion}}' >/dev/null 2>&1; then
 	echo "docker: the daemon did not become ready ($log)" >&2
 	[ ! -r "$log" ] || tail -n 8 "$log" >&2
