@@ -1,0 +1,24 @@
+From cc2f08aaec90fc958fcdd7fd9ab97bfa4dcace82 Mon Sep 17 00:00:00 2001
+From: The Unkernel contributors <unkernel@localhost>
+Date: Sat, 28 Nov 2026 19:14:13 +0200
+Subject: [PATCH] wasm: add an Android config for cgroup device BPF
+
+Enable the guest BPF syscall and cgroup hooks so OCI runtimes can attach and enforce cgroup v2 device rules.
+---
+ arch/wasm/configs/kw_android.config | 7 +++++++
+ 1 file changed, 7 insertions(+)
+ create mode 100644 arch/wasm/configs/kw_android.config
+
+diff --git a/arch/wasm/configs/kw_android.config b/arch/wasm/configs/kw_android.config
+new file mode 100644
+index 000000000..105588b40
+--- /dev/null
++++ b/arch/wasm/configs/kw_android.config
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: GPL-2.0-only
++# Copyright (C) 2026 The Unkernel contributors
++
++# Enforce cgroup v2 device policies in containers.
++CONFIG_BPF_SYSCALL=y
++CONFIG_CGROUP_BPF=y
++CONFIG_BPF_UNPRIV_DEFAULT_OFF=y

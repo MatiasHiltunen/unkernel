@@ -103,10 +103,39 @@ assets. To try a local guest build, pass
 Use a memory32 UP bundle with its initramfs, command line and data disk
 template intact.
 
+For a kernel with cgroup v2 device policies, install the host tools listed
+in the [kernel build guide](../kernel/README.md). Run this from the repo root.
+
+```sh
+kernel/build.sh android
+cd android
+./gradlew -PkernelWasm=../vendor/build/bundle/unkernel-android.wasm :app:assembleDebug
+```
+
+The Android kernel profile enables the Linux BPF interpreter for cgroup
+device checks. Unprivileged BPF loads are disabled by default.
+
 Use the same debug keystore to update an installed build. Build with
 `-PsideBySide=true` to install **Unkernel Preview** next to **Unkernel**.
 Each app has its own guest disk and shared folder. To move files between
 them, copy through the two folders in Android Files.
+
+### Run Docker with the Android kernel profile
+
+Install the Docker engine and Buildx in Alpine. Start the daemon with the
+guest's network and keep its image store on the persistent ext4 disk.
+
+```sh
+sudo apk add docker
+sudo dockerd --bridge=none --iptables=false --ip6tables=false --ip-masq=false \
+  --default-cgroupns-mode=host --data-root /data/distros/alpine/docker \
+  > "$HOME/dockerd.log" 2>&1 &
+```
+
+Once `sudo docker info` succeeds, build from the directory with your Dockerfile
+using `sudo docker build --network host .`. Here `host` means the Alpine guest's
+own network. The Android profile was tested with Docker 29.9.3 and `runc` 1.4.4
+using both a Dockerfile `RUN` step and `docker run`.
 
 ### Sign a release
 

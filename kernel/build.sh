@@ -11,7 +11,7 @@
 # distros.json (guest/build.sh distro).
 # ./setup.sh at the repository root checks the prerequisites and runs `all`.
 #
-#   kernel/build.sh [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|all]  (default: all)
+#   kernel/build.sh [toolchain|binaryen|kernel|android|smp|lower|datadisk|base|distro|stats|all]  (default: all)
 #
 # `all` is idempotent: finished steps are skipped or rebuilt incrementally.
 # It builds both kernels (KW_SMP=0: the UP kernel only), the data disk
@@ -24,6 +24,8 @@
 # SMP kernel when that kernel was built from the same tree as the UP one
 # (the kernels' banners, kernel/tools/bundle.mjs --smp), and otherwise
 # leaves it out with a warning (run `smp` after `kernel`).
+# `android` builds a UP kernel with cgroup device BPF in vendor/build/kernel-android
+# and packages it as vendor/build/bundle/unkernel-android.wasm for the APK.
 #
 # `stats` builds a profiling variant next to the normal outputs, which it
 # leaves alone: kwemu with -Dkwemu-stats (exit counters, the kw_debug_stats
@@ -324,14 +326,15 @@ check_config() {
 	fi
 }
 
-# build_kernel [up|smp]: the UP kernel (kw_defconfig) into KOUT, or the SMP
-# kernel (kw_defconfig + kw_smp.config, kwemu with atomics) into KOUT_SMP,
-# from the same tree, then lowered (vmlinux32.wasm).
+# Build and lower the requested kernel. Android adds kw_android.config to
+# the UP config. SMP adds kw_smp.config and links kwemu with atomics.
 build_kernel() {
 	local variant="${1:-up}" out="$kout" frags=(kw_defconfig) f stale= kwemu
 	if [ "$variant" = smp ]; then
 		out="$kout_smp"
 		frags+=(kw_smp.config)
+	elif [ "$variant" = android ]; then
+		frags+=(kw_android.config)
 	fi
 	[ -x "$toolchain/wasm-ld" ] || build_toolchain
 	prepare_kernel_tree
@@ -540,6 +543,13 @@ case "$what" in
 toolchain) build_toolchain ;;
 binaryen) fetch_binaryen ;;
 kernel) build_kernel up; refresh_bundle ;;
+android)
+	kout="${KOUT:-$build/kernel-android}"
+	build_kernel android
+	build_datadisk
+	KW_RELEASE=1 "$root/guest/build.sh" base
+	bundle_base unkernel-android.wasm
+	;;
 smp) build_kernel smp; refresh_bundle ;;
 lower)
 	lower_kernel "$kout"
@@ -566,5 +576,5 @@ all)
 	bundle_base
 	"$root/guest/build.sh" distro   # every distro, then distros.json
 	;;
-*) echo "usage: $0 [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|all]" >&2; exit 2 ;;
+*) echo "usage: $0 [toolchain|binaryen|kernel|android|smp|lower|datadisk|base|distro|stats|all]" >&2; exit 2 ;;
 esac
