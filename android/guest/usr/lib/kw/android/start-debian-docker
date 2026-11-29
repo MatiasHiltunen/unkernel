@@ -1,0 +1,110 @@
+#!/run/kw-lower/bin/busybox sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 The Unkernel contributors
+
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/run/kw-lower/bin
+mode=${1:-ensure}
+case "$mode" in
+	start)
+		# sysv-rc runs this before Docker. An uninstalled or disabled Docker
+		# service must not start containerd in an otherwise idle guest.
+		[ -x /usr/sbin/dockerd ] && [ -e /etc/docker/daemon.json ] || exit 0
+		set -- /etc/rc2.d/S[0-9][0-9]docker
+		[ -x "$1" ] || exit 0 ;;
+	ensure) ;;
+	*) exit 0 ;;
+esac
+
+state=/run/kw-docker
+socket=/run/containerd/containerd.sock
+managed=/run/docker/containerd
+config=/etc/docker/daemon.json
+umask 077
+mkdir -p "$state"
+exec 9>"$state/debian-start.lock"
+/run/kw-lower/bin/timeout 450 /run/kw-lower/bin/flock 9 || {
+	echo 'docker: timed out waiting for the current startup' >&2
+	exit 1
+}
+
+ping_engine() {
+	[ -S /run/docker.sock ] && [ "$(curl -qfsS --noproxy '*' --max-time 6 \
+		--unix-socket /run/docker.sock http://localhost/_ping 2>/dev/null)" = OK ]
+}
+engine_running() {
+	for pid in $(pgrep -x dockerd); do
+		if read -r _ _ status _ <"/proc/$pid/stat" 2>/dev/null && [ "$status" != Z ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+wait_engine() {
+	for _ in $(seq 120); do
+		ping_engine && return 0
+		engine_running || return 1
+		sleep 1
+	done
+	return 1
+}
+containerd_ready() {
+	[ -S "$socket" ] && ctr --address "$socket" --timeout 5s version >/dev/null 2>&1
+}
+failed() {
+	echo "docker: $1" >&2
+	[ ! -r "$2" ] || tail -n 12 "$2" >&2
+	exit 1
+}
+
+ping_engine && exit 0
+# dpkg or sysv-rc may already have started dockerd. Let that process finish
+# or exit before another process touches Docker's metadata.
+if engine_running; then
+	wait_engine && exit 0
+	engine_running && failed 'the running daemon did not answer its API' /var/log/docker.log
+fi
+
+if ! grep -q '"containerd"[[:space:]]*:' "$config" && ! containerd_ready; then
+	# Docker 26 detects this system socket. Its managed-containerd path has a
+	# fixed 15-second deadline, including cold executable load.
+	pid=
+	if ! awk '$4 == "00010000" && $8 ~ /^\/(var\/)?run\/containerd\/containerd[.]sock$/ { found=1 } END { exit !found }' /proc/net/unix; then
+		mkdir -p /run/containerd "$managed"
+		root=/var/lib/docker
+		if [ ! -s "$managed/containerd.toml" ] && grep -q '"data-root"[[:space:]]*:' "$config"; then
+			root=$(sed -n 's/.*"data-root"[[:space:]]*:[[:space:]]*"\([^"\\]*\)".*/\1/p' "$config")
+			case "$root" in
+				/*) ;;
+				*) # Let dockerd decode unusual JSON paths and generate its own TOML.
+					service docker start 9>&- >/dev/null 2>&1 || true
+					wait_engine && exit 0
+					[ -s "$managed/containerd.toml" ] || failed 'could not read the configured Docker data root' /var/log/docker.log ;;
+			esac
+		fi
+		if [ -s "$managed/containerd.toml" ]; then
+			set -- --config "$managed/containerd.toml"
+		else
+			# Preserve Docker's existing containerd store across Android upgrades.
+			set -- --root "$root/containerd/daemon" --state "$managed/daemon"
+		fi
+		echo 'docker: starting containerd' >&2
+		setsid /usr/bin/containerd "$@" --address "$socket" </dev/null >"$state/containerd.log" 2>&1 9>&- &
+		pid=$!
+	fi
+	read -r uptime _ </proc/uptime
+	deadline=$(( ${uptime%.*} + 180))
+	until containerd_ready; do
+		if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+			failed 'containerd exited during startup' "$state/containerd.log"
+		fi
+		read -r uptime _ </proc/uptime
+		[ "${uptime%.*}" -lt "$deadline" ] || failed 'containerd did not answer its API' "$state/containerd.log"
+		sleep 1
+	done
+fi
+
+[ "$mode" = ensure ] || exit 0
+echo 'docker: starting the guest daemon' >&2
+service docker start 9>&- || failed 'the Docker service could not start' /var/log/docker.log
+wait_engine || failed 'the Docker API did not become ready' /var/log/docker.log

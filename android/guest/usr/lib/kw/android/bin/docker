@@ -7,8 +7,7 @@ socket=/var/run/docker.sock
 start=/usr/lib/kw/android/start-docker
 
 if [ "$(cat /usr/lib/kw-distro)" = debian ]; then
-	# Debian ships its own installer and service launcher in the distro image.
-	exec /usr/local/bin/docker "$@"
+	exec /usr/lib/kw/android/debian-docker "$@"
 fi
 
 client() {

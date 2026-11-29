@@ -45,8 +45,8 @@ android {
         manifestPlaceholders.unkernelLabel = sideBySide ? 'Unkernel Preview' : 'Unkernel'
         minSdk minAndroidApi
         targetSdk 35
-        versionCode 12
-        versionName '0.6.1'
+        versionCode 13
+        versionName '0.6.2'
         ndk.abiFilters.addAll(abis)
     }
 

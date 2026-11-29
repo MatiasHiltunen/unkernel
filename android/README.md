@@ -134,9 +134,10 @@ docker info
 docker build .
 ```
 
-Alpine installs Buildx and uses Docker's IPv4 bridge. Debian uses the upstream
-image's Docker launcher, which installs Docker and crun and shares the guest
-network with containers by default. Images persist in `/data/distros/alpine/docker`
+Alpine installs Buildx and uses Docker's IPv4 bridge. Debian installs Docker
+and crun and shares the guest network with containers by default. On Android,
+Debian starts containerd first and waits for its RPC socket and Docker's HTTP
+API before running the command. Images persist in `/data/distros/alpine/docker`
 and `/data/distros/debian/docker` respectively. Docker honors a custom
 `/etc/docker/daemon.json` in either guest.
 

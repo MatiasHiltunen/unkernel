@@ -94,19 +94,28 @@ if ! installed || [ ! -e $conf ]; then
 fi
 
 # --- start ----------------------------------------------------------------------
-if ! running; then
-	need_root "starting dockerd"
-	# Without a data root in daemon.json: the tmpfs, again after a reboot.
-	grep -q '"data-root"' $conf || data_root >/dev/null
-	say "${sudo:+sudo }service docker start"
-	asroot service docker start >/dev/null || die "service docker start failed"
+android_start=/usr/lib/kw/android/start-debian-docker
+if [ -x "$android_start" ]; then
+	if ! curl -qfsS --noproxy '*' --max-time 6 --unix-socket "$sock" \
+			http://localhost/_ping >/dev/null 2>&1; then
+		need_root "starting dockerd"
+		asroot "$android_start" ensure || exit 1
+	fi
+else
+	if ! running; then
+		need_root "starting dockerd"
+		# Without a data root in daemon.json: the tmpfs, again after a reboot.
+		grep -q '"data-root"' $conf || data_root >/dev/null
+		say "${sudo:+sudo }service docker start"
+		asroot service docker start >/dev/null || die "service docker start failed"
+	fi
+	for _ in $(seq 600); do
+		[ -S $sock ] && break
+		running || die "dockerd stopped; the end of /var/log/docker.log:"$'\n'"$(tail -n 5 /var/log/docker.log 2>/dev/null)"
+		sleep 0.1
+	done
+	[ -S $sock ] || die "dockerd did not create $sock in 60 s (/var/log/docker.log)"
 fi
-for _ in $(seq 600); do
-	[ -S $sock ] && break
-	running || die "dockerd stopped; the end of /var/log/docker.log:"$'\n'"$(tail -n 5 /var/log/docker.log 2>/dev/null)"
-	sleep 0.1
-done
-[ -S $sock ] || die "dockerd did not create $sock in 60 s (/var/log/docker.log)"
 
 # --- network: the guest's, unless the arguments name one --------------------------
 # The command: the first argument after the CLI's own options.

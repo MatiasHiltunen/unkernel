@@ -73,10 +73,15 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
         "debian",
         256,
         "echo; cat /usr/lib/kw-distro; test ! -e ~/android-test && echo debian-home-clean; \
+         test -x /usr/lib/kw/android/debian-docker && test -x /usr/local/bin/docker && \
+         sudo /etc/rc2.d/S00kw-android-containerd start && \
+         ! pgrep -x containerd >/dev/null && echo unused-docker-service-skipped; \
          echo debian-retained > ~/android-test; poweroff",
     );
     assert!(
-        debian.contains("\r\ndebian\r\n") && debian.contains("\r\ndebian-home-clean\r\n"),
+        debian.contains("\r\ndebian\r\n")
+            && debian.contains("\r\ndebian-home-clean\r\n")
+            && debian.contains("\r\nunused-docker-service-skipped\r\n"),
         "{debian}"
     );
 
