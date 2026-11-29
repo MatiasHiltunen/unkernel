@@ -72,11 +72,19 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
         &temporary,
         "debian",
         256,
-        "echo; cat /usr/lib/kw-distro; test ! -e ~/android-test && echo debian-home-clean; \
+        concat!(
+            "echo; cat /usr/lib/kw-distro; test ! -e ~/android-test && echo debian-home-clean; \
          test -x /usr/lib/kw/android/debian-docker && test -x /usr/local/bin/docker && \
          sudo /etc/rc2.d/S00kw-android-containerd start && \
          ! pgrep -x containerd >/dev/null && echo unused-docker-service-skipped; \
-         echo debian-retained > ~/android-test; poweroff",
+         echo debian-retained > ~/android-test; ",
+            // On the next Debian boot, runlevel 2 can finish only after the
+            // interactive console has sent its signal. Bound both waits.
+            r#"printf '%s\n' '#!/bin/sh' '[ "$1" = 2 ] || exit 0' "#,
+            r#"'for i in $(seq 10); do [ ! -e /tmp/console-up ] || { touch /tmp/service-up; exit 0; }; sleep 1; done' "#,
+            "> /tmp/test-rc && sudo install -m755 /tmp/test-rc /etc/init.d/rc.android-test && \
+          sudo mv /etc/init.d/rc.android-test /etc/init.d/rc; poweroff"
+        ),
     );
     assert!(
         debian.contains("\r\ndebian\r\n")
@@ -113,9 +121,15 @@ fn resizing_ram_and_restoring_a_backup_keep_guest_files() {
         &restored,
         "debian",
         256,
-        "echo; cat ~/android-test; poweroff",
+        "echo; cat ~/android-test; touch /tmp/console-up; \
+         for i in $(seq 10); do test ! -e /tmp/service-up || break; sleep 1; done; \
+         test -e /tmp/service-up && echo console-during-service-start; poweroff",
     );
     assert!(fourth.contains("\r\ndebian-retained\r\n"), "{fourth}");
+    assert!(
+        fourth.contains("\r\nconsole-during-service-start\r\n"),
+        "{fourth}"
+    );
 }
 
 fn boot(assets: &Path, temporary: &Path, distro: &str, memory_mib: u32, command: &str) -> String {

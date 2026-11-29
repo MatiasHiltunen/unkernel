@@ -136,6 +136,8 @@ if [ "${KW_ANDROID:-0}" = 1 ]; then
 	# The release EROFS keeps its original launcher. Install this revision in
 	# the Android layer so existing Debian disks get its startup fixes too.
 	install -m 755 "$guest/distro/debian/rootfs/usr/local/bin/docker" "$layer/usr/lib/kw/android/debian-docker"
+	# Update PID 1 over the pinned Debian image, below the user's writable layer.
+	install -D -m 755 "$guest/distro/debian/rootfs/usr/local/sbin/kw-init" "$stage/kw/layers/debian/usr/local/sbin/kw-init"
 fi
 # Guest Vulkan's ICD (vk/icd/build.sh, .agents/vk.md): the Vulkan loader's
 # driver for the SDK's `vk` option, in the layer for the reason vtest-bridge

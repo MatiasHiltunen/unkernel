@@ -55,7 +55,8 @@ rc() {
 	[ "$1" != N ] || /usr/lib/kw/net wait
 	RUNLEVEL=$2 PREVLEVEL=$1 /etc/init.d/rc "$2"
 }
-rc N 2
+android=/usr/lib/kw/android
+[ -d "$android" ] || rc N 2
 
 action=
 trap 'action=poweroff' USR1
@@ -74,6 +75,10 @@ console() { setsid -c /usr/bin/kwbox tty login <>/dev/hvc0 >&0 2>&0 & role[$!]=c
 kwtty() { { /usr/lib/kw/net wait 2>/dev/null; exec /usr/bin/kwbox tty serve; } </dev/null & role[$!]=kwtty; started[$!]=$SECONDS; }
 console
 kwtty
+# Android mounts shared files and requests clean shutdown through kwtty.
+# Bring it and the interactive console up before a slow SysV service such
+# as Docker. PID 1 still finishes runlevel 2 before entering 0 or 6.
+if [ -d "$android" ]; then rc N 2 </dev/null; fi
 # D-Bus's machine id, once per machine (the image has none, else every
 # machine would share it): dbus-daemon's postinst makes it on a Debian
 # system. A second later: made here at once, it delays the prompt by 15 ms

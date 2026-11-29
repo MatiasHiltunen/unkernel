@@ -164,7 +164,11 @@ data_upper() {
 
 # root UPPER WORK: mount the overlay at /mnt.
 root() {
-	mount -t overlay overlay -o "lowerdir=/kw/layer:/kw/distro,upperdir=$1,workdir=$2,redirect_dir=off,index=off,xino=off,metacopy=off" /mnt
+	local lower=/kw/layer:/kw/distro
+	if [ -n "$name" ] && [ -d "/kw/layers/$name" ]; then
+		lower="/kw/layers/$name:$lower"
+	fi
+	mount -t overlay overlay -o "lowerdir=$lower,upperdir=$1,workdir=$2,redirect_dir=off,index=off,xino=off,metacopy=off" /mnt
 }
 # Whether the merged root can boot: its /bin/sh runs (a broken shell or C
 # library shows up here), its init (kw-init, else /sbin/init) is
