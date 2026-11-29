@@ -137,8 +137,9 @@ docker build .
 Alpine installs Buildx and uses Docker's IPv4 bridge. Debian installs Docker
 and crun and shares the guest network with containers by default. On Android,
 the Debian terminal and shared files become available while services start.
-The Docker launcher waits for containerd and Docker's HTTP API before running
-the command. Images persist in `/data/distros/alpine/docker`
+Boot and the first Docker command share one startup lock. The launcher waits
+for containerd's listening socket and Docker's HTTP API before running the
+command. Switching guests can interrupt a cold startup. Images persist in `/data/distros/alpine/docker`
 and `/data/distros/debian/docker` respectively. Docker honors a custom
 `/etc/docker/daemon.json` in either guest.
 

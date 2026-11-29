@@ -53,6 +53,9 @@ rc() {
 	# package had apt replace it with systemd): no services, the boot goes on.
 	[ -x /etc/init.d/rc ] || return 0
 	[ "$1" != N ] || /usr/lib/kw/net wait
+	if [ "$1" = N ] && [ -x /usr/lib/kw/android/start-debian-docker ]; then
+		/usr/lib/kw/android/start-debian-docker start
+	fi
 	RUNLEVEL=$2 PREVLEVEL=$1 /etc/init.d/rc "$2"
 }
 android=/usr/lib/kw/android
@@ -76,9 +79,14 @@ kwtty() { { /usr/lib/kw/net wait 2>/dev/null; exec /usr/bin/kwbox tty serve; } <
 console
 kwtty
 # Android mounts shared files and requests clean shutdown through kwtty.
-# Bring it and the interactive console up before a slow SysV service such
-# as Docker. PID 1 still finishes runlevel 2 before entering 0 or 6.
-if [ -d "$android" ]; then rc N 2 </dev/null; fi
+# Run boot services in their own process group so shutdown can cancel a
+# cold startup before running the stop scripts.
+boot=
+if [ -d "$android" ]; then
+	export -f rc
+	setsid /bin/bash -c 'rc N 2' </dev/null &
+	boot=$!
+fi
 # D-Bus's machine id, once per machine (the image has none, else every
 # machine would share it): dbus-daemon's postinst makes it on a Debian
 # system. A second later: made here at once, it delays the prompt by 15 ms
@@ -91,6 +99,7 @@ while [ -z "$action" ]; do
 	# Returns for one of our children, or when a trapped signal arrives.
 	# Orphans that end up here are reaped by bash itself.
 	wait -n -p pid || true
+	if [ -n "$boot" ] && [ "$pid" = "$boot" ]; then boot=; continue; fi
 	[ -n "$pid" ] && [ -n "${role[$pid]-}" ] || continue
 	r=${role[$pid]}
 	# Throttle a program that dies at once.
@@ -100,6 +109,10 @@ while [ -z "$action" ]; do
 done
 
 trap '' USR1 USR2
+if [ -n "$boot" ]; then
+	kill -TERM -- "-$boot" 2>/dev/null || kill -TERM "$boot" 2>/dev/null
+	wait "$boot" 2>/dev/null || true
+fi
 if [ "$action" = reboot ]; then rc 2 6; else rc 2 0; fi
 exec 3>&2 2>/dev/null   # no "Killed" notices for the children
 kill -TERM -1

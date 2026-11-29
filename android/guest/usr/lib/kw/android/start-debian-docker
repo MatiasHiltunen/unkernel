@@ -7,7 +7,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/run/kw-lower/bin
 mode=${1:-ensure}
 case "$mode" in
 	start)
-		# sysv-rc runs this before Docker. An uninstalled or disabled Docker
+		# PID 1 runs this before sysv-rc. An uninstalled or disabled Docker
 		# service must not start containerd in an otherwise idle guest.
 		[ -x /usr/sbin/dockerd ] && [ -e /etc/docker/daemon.json ] || exit 0
 		set -- /etc/rc2.d/S[0-9][0-9]docker
@@ -23,7 +23,7 @@ config=/etc/docker/daemon.json
 umask 077
 mkdir -p "$state"
 exec 9>"$state/debian-start.lock"
-/run/kw-lower/bin/timeout 450 /run/kw-lower/bin/flock 9 || {
+/run/kw-lower/bin/timeout 1200 /run/kw-lower/bin/flock 9 || {
 	echo 'docker: timed out waiting for the current startup' >&2
 	exit 1
 }
@@ -48,8 +48,17 @@ wait_engine() {
 	done
 	return 1
 }
-containerd_ready() {
-	[ -S "$socket" ] && ctr --address "$socket" --timeout 5s version >/dev/null 2>&1
+containerd_listening() {
+	# containerd binds its gRPC listener after initializing its plugins.
+	# Check the listening flag as well as the path so stale sockets fail.
+	[ -S "$socket" ] && awk '$4 == "00010000" && $5 == "0001" && $8 ~ /^\/(var\/)?run\/containerd\/containerd[.]sock$/ { found=1 } END { exit !found }' /proc/net/unix
+}
+containerd_ticks() {
+	[ -r "/proc/$1/stat" ] && awk '$2 == "(containerd)" && $3 != "Z" {print $14 + $15; alive=1} END {exit !alive}' "/proc/$1/stat"
+}
+uptime_s() {
+	read -r up _ </proc/uptime
+	echo "${up%.*}"
 }
 failed() {
 	echo "docker: $1" >&2
@@ -65,11 +74,11 @@ if engine_running; then
 	engine_running && failed 'the running daemon did not answer its API' /var/log/docker.log
 fi
 
-if ! grep -q '"containerd"[[:space:]]*:' "$config" && ! containerd_ready; then
+if ! grep -q '"containerd"[[:space:]]*:' "$config" && ! containerd_listening; then
 	# Docker 26 detects this system socket. Its managed-containerd path has a
 	# fixed 15-second deadline, including cold executable load.
-	pid=
-	if ! awk '$4 == "00010000" && $8 ~ /^\/(var\/)?run\/containerd\/containerd[.]sock$/ { found=1 } END { exit !found }' /proc/net/unix; then
+	pid=$(cat "$state/containerd.pid" 2>/dev/null || true)
+	if [ -z "$pid" ] || ! containerd_ticks "$pid" >/dev/null; then
 		mkdir -p /run/containerd "$managed"
 		root=/var/lib/docker
 		if [ ! -s "$managed/containerd.toml" ] && grep -q '"data-root"[[:space:]]*:' "$config"; then
@@ -91,20 +100,27 @@ if ! grep -q '"containerd"[[:space:]]*:' "$config" && ! containerd_ready; then
 		echo 'docker: starting containerd' >&2
 		setsid /usr/bin/containerd "$@" --address "$socket" </dev/null >"$state/containerd.log" 2>&1 9>&- &
 		pid=$!
+		echo "$pid" >"$state/containerd.pid"
 	fi
-	read -r uptime _ </proc/uptime
-	deadline=$(( ${uptime%.*} + 180))
-	until containerd_ready; do
-		if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-			failed 'containerd exited during startup' "$state/containerd.log"
+	started=$(uptime_s)
+	progress=$started
+	previous=
+	until containerd_listening; do
+		now=$(uptime_s)
+		# setsid may still be entering the executable on its first tick.
+		kill -0 "$pid" 2>/dev/null || failed 'containerd exited during startup' "$state/containerd.log"
+		sample=$(containerd_ticks "$pid" || true)
+		[ -n "$sample" ] || [ -z "$previous" ] || failed 'containerd exited during startup' "$state/containerd.log"
+		if [ -n "$sample" ] && [ "$sample" != "$previous" ]; then
+			progress=$now
+			previous=$sample
 		fi
-		read -r uptime _ </proc/uptime
-		[ "${uptime%.*}" -lt "$deadline" ] || failed 'containerd did not answer its API' "$state/containerd.log"
-		sleep 1
+		[ $((now - progress)) -lt 300 ] || failed 'containerd stopped making progress before opening its socket' "$state/containerd.log"
+		[ $((now - started)) -lt 900 ] || failed 'containerd did not open its socket within 15 minutes' "$state/containerd.log"
+		sleep 2
 	done
 fi
 
-[ "$mode" = ensure ] || exit 0
 echo 'docker: starting the guest daemon' >&2
 service docker start 9>&- || failed 'the Docker service could not start' /var/log/docker.log
 wait_engine || failed 'the Docker API did not become ready' /var/log/docker.log
