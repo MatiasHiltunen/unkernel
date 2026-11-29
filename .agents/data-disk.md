@@ -21,8 +21,9 @@ missing).
   `discard` if the device has it, and 1 s dirty expiry; then the distro
   image (label `kwroot`) read-only at `/kw/distro`, named by its
   `/usr/lib/kw-distro`. The root is the overlay
-  `lowerdir=/kw/layer:/kw/distro` (the kw layer on top) with the upper
-  layer `/data/distros/NAME/{upper,work}`, or a tmpfs without a data disk,
+  `lowerdir=/kw/layer:/kw/distro`. If the base supplies
+  `/kw/layers/NAME`, that directory takes precedence over both. The upper
+  layer uses `/data/distros/NAME/{upper,work}`, or a tmpfs without a data disk,
   in safe mode or with `kw.root=initramfs`; `pivot_root` keeps the base at
   `/run/kw-lower`. Each distro has its own upper layer, so one data disk
   serves several.

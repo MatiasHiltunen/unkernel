@@ -57,7 +57,10 @@ base id (`/kw/layer/usr/lib/kw-base`), `image` the image id from `NAME.id`.
   comment syntax keeps its header in `NAME.license`, which is not
   installed. Mode: 755 with the x bit, else 644 (umask 022); anything else
   is set by the build script. No heredocs for image content.
-- What unkernel adds to an image is named `kw-*` or lives under
+- The Android base adds `/kw/layers/debian` above the common kw layer so
+  the app can update Debian's init in a pinned image. Files in the user's
+  writable root retain precedence.
+- What the upstream build adds to an image is named `kw-*` or lives under
   `/usr/lib/kw/`, so the kw layer never shadows a distro's file. The kw
   layer is RAM-resident: keep it small. Its scripts run the base's busybox
   (`#!/run/kw-lower/bin/busybox sh`), so they work on any distro, and only

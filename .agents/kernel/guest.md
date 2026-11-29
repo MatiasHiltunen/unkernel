@@ -43,8 +43,11 @@ rdinit=/init`, the data disk template, the SMP patch) and copies that to
 
 ## The kw layer (`guest/base/rootfs/`)
 
-The top lower layer of every distro's root (`/kw/layer` in the base, so
-RAM-resident: keep it small). Everything in it is `kw-*`, `kw_*` or under
+Every distro mounts the common layer at `/kw/layer` above its image.
+Android also supplies `/kw/layers/debian` above the common layer so the
+app can update Debian's PID 1 independently of the EROFS image. The
+writable root takes precedence over both. The common layer is RAM-resident.
+In the upstream build everything in it is `kw-*`, `kw_*` or under
 `/usr/lib/kw/`, so it never shadows a distro's file, except the VA driver's
 `virtio_gpu_drv_video.so` link (below); its scripts run the
 base's busybox (`#!/run/kw-lower/bin/busybox sh`) and only gain features,
