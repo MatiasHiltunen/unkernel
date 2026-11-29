@@ -43,7 +43,7 @@ export type FsSource = Fs | FsTree;
 export interface MountOptions {
 	/** The host answers every change with EROFS, and the guest mounts it read-only. Default false. */
 	readOnly?: boolean;
-	/** How long mounting (or unmounting) may take, in ms, kwtty's start included. Default 30000; 120000 for createKernel's mounts. */
+	/** Time in ms for mounting or unmounting, including kwtty startup. Infinity waits until completion or kernel exit. Defaults to 30000, or 120000 for createKernel's mounts. */
 	timeout?: number;
 	/** How long a handler may take before the guest's request fails with ETIMEDOUT (and a log line), in ms; 0 for never. Default 30000. */
 	requestTimeout?: number;
@@ -213,6 +213,7 @@ export const noKwbox = (msg: string) => msg.includes(`exec ${KWBOX}: No such fil
 
 /** @internal Run `cmd` in the guest as root (mount, umount, kwbox cmd sync: /run/kw/bin) with a deadline over the whole run (exec()'s own covers only reaching kwtty); it is killed when it runs out. */
 export async function guestRun(vsock: Vsock, file: string, args: string[], timeout: number): Promise<ExecResult<string>> {
+	if (timeout === Infinity) return execSubprocess(vsock, file, args, { timeout, user: "root" });
 	const ac = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {

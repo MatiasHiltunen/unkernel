@@ -8,6 +8,7 @@
 //   node --test test/tty.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
+import { guestRun } from "../js/core/mounts.ts";
 import { TTY_PORT, PtyError, attachOn, attachPty, connectGuest, connectOn, encodeTtyAttach, encodeTtyOpen, execOn, execSubprocess, spawnOn, spawnPty, spawnSubprocess, ttySessions, type PtyOptions, type Pty, type Subprocess } from "../js/core/tty.ts";
 import type { ByteDuplex } from "../js/core/http.ts";
 import { VsockError, type Vsock, type VsockConnection, type VsockListener } from "../js/core/vsock.ts";
@@ -509,6 +510,27 @@ test("connect: ECONNREFUSED is retried every 100 ms until the server listens", a
 	assert.ok(f.calls.every((x) => x.timeout! > 0 && x.timeout! <= 30000), JSON.stringify(f.calls));
 	assert.equal(s.pts, 3);
 	await s.close();
+});
+
+test("a boot command survives a silent guest and executes once when kwtty is ready", async () => {
+	const f = fakeVsock();
+	let attempts = 0;
+	const vsock: Vsock = {
+		...f.vsock,
+		async connect(port, opts) {
+			assert.ok(Number.isFinite(opts?.timeout));
+			if (++attempts === 1) throw new VsockError("ETIMEDOUT", "guest is booting");
+			return f.vsock.connect(port, opts);
+		},
+	};
+	const result = guestRun(vsock, "/usr/bin/kwbox", ["9p", "test", "/mnt/test"], Infinity);
+	const c = await f.next();
+	await c.waitFrames(1);
+	c.send(OPENED(5, 0xffffffff, 1, 1));
+	await c.waitFrames(2);
+	c.send(EXIT(0, 0));
+	assert.equal((await result).exitCode, 0);
+	assert.equal(attempts, 2);
 });
 
 test("timeout: ETIMEDOUT while refused, while connect hangs, and while OPENED does not come", async () => {

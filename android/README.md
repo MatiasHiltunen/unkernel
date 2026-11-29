@@ -137,6 +137,7 @@ docker build .
 Alpine installs Buildx and uses Docker's IPv4 bridge. Debian installs Docker
 and crun and shares the guest network with containers by default. On Android,
 the Debian terminal and shared files become available while services start.
+The Android host keeps its shared-folder mount pending until the guest is ready.
 Boot and the first Docker command share one startup lock. The launcher waits
 for containerd's listening socket and Docker's HTTP API before running the
 command. Switching guests can interrupt a cold startup. Images persist in `/data/distros/alpine/docker`

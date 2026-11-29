@@ -143,7 +143,7 @@ function powerOff() {
 		pendingPowerOff = true;
 		return;
 	}
-	guestRun(vsock, "/usr/local/sbin/poweroff", [], 120_000).then(result => {
+	guestRun(vsock, "/usr/local/sbin/poweroff", [], Infinity).then(result => {
 		if (result.exitCode !== 0) log("Run poweroff in Terminal to finish switching distributions.");
 	}, () => log("Run poweroff in Terminal to finish switching distributions."));
 }
@@ -159,8 +159,11 @@ globalThis.__devices = {
 			if (pendingPowerOff) {
 				pendingPowerOff = false;
 				powerOff();
+				return;
 			}
-			mounts.mount("/mnt/android", share, { timeout: 120_000 }).then(
+			// The driver is available well before userspace on a cold device.
+			// Keep one mount pending until kwtty can complete it or this VM exits.
+			mounts.mount("/mnt/android", share, { timeout: Infinity }).then(
 				() => log("Shared files mounted at /mnt/android"),
 				error => log(String(error)),
 			);

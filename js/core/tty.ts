@@ -189,7 +189,7 @@ export interface SpawnOptions {
 	env?: Record<string, string>;
 	/** The guest server's port. Default TTY_PORT (1022). */
 	port?: number;
-	/** How long to wait for the guest server, in ms: connect retries (it may not be up yet) and the handshake together. Default 30000. */
+	/** Time in ms for connection retries and the guest handshake. Default 30000. Infinity waits until the guest responds, the operation is aborted or the VM exits. */
 	timeout?: number;
 	/** Aborts spawning (PtyError ABORTED). It has no effect once the program runs, except in exec(). */
 	signal?: AbortSignal;
@@ -921,19 +921,25 @@ const aborted = () => new PtyError("ABORTED", "kwtty: aborted while opening the 
 const errCode = (e: unknown) => (e as { code?: unknown } | null)?.code;
 
 async function connectRetry(vsock: Vsock, port: number, deadline: number, timedOut: () => PtyError, signal?: AbortSignal): Promise<VsockConnection> {
+	const waitForBoot = deadline === Infinity;
+	let retryMs = RETRY_MS;
 	for (;;) {
 		if (signal?.aborted) throw aborted();
 		const left = deadline - performance.now();
 		if (left <= 0) throw timedOut();
 		try {
-			return await guard(vsock.connect(port, { timeout: Math.max(1, Math.ceil(left)) }), deadline, timedOut, signal, (c) => c.reset());
+			// Transport timers need a finite delay even when the caller waits for
+			// the lifetime of the VM. Only retry before a command has been sent.
+			const timeout = waitForBoot ? 10000 : Math.max(1, Math.ceil(left));
+			return await guard(vsock.connect(port, { timeout }), deadline, timedOut, signal, (c) => c.reset());
 		} catch (e) {
 			if (e instanceof PtyError) throw e;
 			const code = errCode(e);
-			if (code === "ECONNREFUSED") {
+			if (code === "ECONNREFUSED" || (waitForBoot && code === "ETIMEDOUT")) {
 				// The guest server is not listening yet (still booting, or respawning).
-				const wait = Math.min(RETRY_MS, deadline - performance.now());
+				const wait = Math.min(retryMs, deadline - performance.now());
 				if (wait > 0) await guard(new Promise((r) => setTimeout(r, wait)), Infinity, timedOut, signal);
+				if (waitForBoot) retryMs = Math.min(1000, retryMs * 2);
 				continue;
 			}
 			if (code === "ETIMEDOUT") throw timedOut();
